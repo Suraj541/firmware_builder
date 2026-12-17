@@ -48,14 +48,20 @@
     // Call first thing in setup(), before anything that would reset the reason.
     inline void capture_wake_reason() {
       #if defined(ESP32)
-        const esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
-        switch (cause) {
-          case ESP_SLEEP_WAKEUP_TIMER: reason() = WAKE_TIMER; break;
-          case ESP_SLEEP_WAKEUP_EXT0:
-          case ESP_SLEEP_WAKEUP_EXT1:
-          case ESP_SLEEP_WAKEUP_GPIO:  reason() = WAKE_PIN;   break;
-          case ESP_SLEEP_WAKEUP_UNDEFINED: reason() = WAKE_COLD; break;
-          default: reason() = WAKE_UNKNOWN; break;
+        // esp_sleep_get_wakeup_cause() is deprecated in IDF 5.x in favour of
+        // esp_sleep_get_wakeup_causes(), which reports every source that fired.
+        // WakeReason is a single value, so the highest-priority source wins.
+        const uint32_t causes = esp_sleep_get_wakeup_causes();
+        if (causes & (1UL << ESP_SLEEP_WAKEUP_TIMER)) {
+          reason() = WAKE_TIMER;
+        } else if (causes & ((1UL << ESP_SLEEP_WAKEUP_EXT0) |
+                             (1UL << ESP_SLEEP_WAKEUP_EXT1) |
+                             (1UL << ESP_SLEEP_WAKEUP_GPIO))) {
+          reason() = WAKE_PIN;
+        } else if (causes == 0) {
+          reason() = WAKE_COLD;
+        } else {
+          reason() = WAKE_UNKNOWN;
         }
       #elif defined(ESP8266)
         const rst_info *info = ESP.getResetInfoPtr();
