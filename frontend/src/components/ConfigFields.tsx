@@ -1,5 +1,6 @@
 "use client";
 
+import { ALL_PIN_KEYS } from "@/lib/pins";
 import { CONFIG_FIELDS, validateValue } from "@/lib/validate";
 import type { Catalog } from "@/types/catalog";
 
@@ -18,7 +19,8 @@ export function ConfigFields({
 }) {
   const fields = catalog.features
     .filter((feature) => enabled.includes(feature.id))
-    .flatMap((feature) => feature.config_fields ?? []);
+    .flatMap((feature) => feature.config_fields ?? [])
+    .filter((key) => !ALL_PIN_KEYS.has(key));
 
   if (fields.length === 0) {
     return (
