@@ -62,7 +62,7 @@
     inline void begin() {
       servo().attach(SERVO_PIN, SERVO_MIN_US, SERVO_MAX_US);
       ready() = true;
-      write(SERVO_DEFAULT_DEG);
+      set_angle(SERVO_DEFAULT_DEG);
       Serial.print(F("[servo] GPIO"));
       Serial.print(SERVO_PIN);
       Serial.print(F(" us "));
@@ -74,7 +74,10 @@
     // Call from loop(). The servo holds its position; nothing to poll.
     inline void loop() {}
 
-    inline void write(int deg) {
+    // Named set_angle rather than write(): a free write(int) inside this
+    // namespace would be found ahead of ::write(int, const void*, size_t) from
+    // unistd.h and break any TU that also pulls in Arduino.h.
+    inline void set_angle(int deg) {
       if (!ready()) return;
       if (deg < 0) deg = 0;
       if (deg > 180) deg = 180;
@@ -82,7 +85,7 @@
       servo().write(deg);
     }
 
-    inline int read() {
+    inline int angle() {
       return angle_deg();
     }
 
