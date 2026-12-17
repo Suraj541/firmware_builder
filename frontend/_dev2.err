@@ -1,0 +1,1328 @@
+[browser] ./src/lib/pins.ts:170:1
+Error: Expression expected
+  168 |  * skipping pins already in use to avoid creating conflicts by default.
+  169 |  */
+> 170 | export function assignPins(
+      | ^^^^^^
+  171 |   catalog: Catalog,
+  172 |   board: Board,
+  173 |   enabled: readonly string[],
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/pins.ts [Client Component Browser]
+    ./src/components/Launcher.tsx [Client Component Browser]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/pins.ts [Client Component SSR]
+    ./src/components/Launcher.tsx [Client Component SSR]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component] 
+[browser] ./src/lib/pins.ts:170:1
+Error: Expression expected
+  168 |  * skipping pins already in use to avoid creating conflicts by default.
+  169 |  */
+> 170 | export function assignPins(
+      | ^^^^^^
+  171 |   catalog: Catalog,
+  172 |   board: Board,
+  173 |   enabled: readonly string[],
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/pins.ts [Client Component Browser]
+    ./src/components/Launcher.tsx [Client Component Browser]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/pins.ts [Client Component SSR]
+    ./src/components/Launcher.tsx [Client Component SSR]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component] 
+[browser] ./src/lib/pins.ts:170:1
+Error: Expression expected
+  168 |  * skipping pins already in use to avoid creating conflicts by default.
+  169 |  */
+> 170 | export function assignPins(
+      | ^^^^^^
+  171 |   catalog: Catalog,
+  172 |   board: Board,
+  173 |   enabled: readonly string[],
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/pins.ts [Client Component Browser]
+    ./src/components/Launcher.tsx [Client Component Browser]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/pins.ts [Client Component SSR]
+    ./src/components/Launcher.tsx [Client Component SSR]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component] 
+[browser] ./src/lib/pins.ts:170:1
+Error: Expression expected
+  168 |  * skipping pins already in use to avoid creating conflicts by default.
+  169 |  */
+> 170 | export function assignPins(
+      | ^^^^^^
+  171 |   catalog: Catalog,
+  172 |   board: Board,
+  173 |   enabled: readonly string[],
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/pins.ts [Client Component Browser]
+    ./src/components/Launcher.tsx [Client Component Browser]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/pins.ts [Client Component SSR]
+    ./src/components/Launcher.tsx [Client Component SSR]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component] 
+[browser] ./src/lib/pins.ts:170:1
+Error: Expression expected
+  168 |  * skipping pins already in use to avoid creating conflicts by default.
+  169 |  */
+> 170 | export function assignPins(
+      | ^^^^^^
+  171 |   catalog: Catalog,
+  172 |   board: Board,
+  173 |   enabled: readonly string[],
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/pins.ts [Client Component Browser]
+    ./src/components/Launcher.tsx [Client Component Browser]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/pins.ts [Client Component SSR]
+    ./src/components/Launcher.tsx [Client Component SSR]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component] 
+[browser] ./src/lib/pins.ts:170:1
+Error: Expression expected
+  168 |  * skipping pins already in use to avoid creating conflicts by default.
+  169 |  */
+> 170 | export function assignPins(
+      | ^^^^^^
+  171 |   catalog: Catalog,
+  172 |   board: Board,
+  173 |   enabled: readonly string[],
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/pins.ts [Client Component Browser]
+    ./src/components/Launcher.tsx [Client Component Browser]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/pins.ts [Client Component SSR]
+    ./src/components/Launcher.tsx [Client Component SSR]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component] 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-client] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-ssr] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/lib/pins.ts:170:1
+Error: Expression expected
+  168 |  * skipping pins already in use to avoid creating conflicts by default.
+  169 |  */
+> 170 | export function assignPins(
+      | ^^^^^^
+  171 |   catalog: Catalog,
+  172 |   board: Board,
+  173 |   enabled: readonly string[],
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/pins.ts [Client Component Browser]
+    ./src/components/Launcher.tsx [Client Component Browser]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/pins.ts [Client Component SSR]
+    ./src/components/Launcher.tsx [Client Component SSR]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component] 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-client] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-ssr] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/lib/pins.ts:170:1
+Error: Expression expected
+  168 |  * skipping pins already in use to avoid creating conflicts by default.
+  169 |  */
+> 170 | export function assignPins(
+      | ^^^^^^
+  171 |   catalog: Catalog,
+  172 |   board: Board,
+  173 |   enabled: readonly string[],
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/pins.ts [Client Component Browser]
+    ./src/components/Launcher.tsx [Client Component Browser]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/pins.ts [Client Component SSR]
+    ./src/components/Launcher.tsx [Client Component SSR]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component] 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-client] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-ssr] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/lib/pins.ts:170:1
+Error: Expression expected
+  168 |  * skipping pins already in use to avoid creating conflicts by default.
+  169 |  */
+> 170 | export function assignPins(
+      | ^^^^^^
+  171 |   catalog: Catalog,
+  172 |   board: Board,
+  173 |   enabled: readonly string[],
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/pins.ts [Client Component Browser]
+    ./src/components/Launcher.tsx [Client Component Browser]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/pins.ts [Client Component SSR]
+    ./src/components/Launcher.tsx [Client Component SSR]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component] 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-client] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-ssr] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/lib/pins.ts:170:1
+Error: Expression expected
+  168 |  * skipping pins already in use to avoid creating conflicts by default.
+  169 |  */
+> 170 | export function assignPins(
+      | ^^^^^^
+  171 |   catalog: Catalog,
+  172 |   board: Board,
+  173 |   enabled: readonly string[],
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/pins.ts [Client Component Browser]
+    ./src/components/Launcher.tsx [Client Component Browser]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/pins.ts [Client Component SSR]
+    ./src/components/Launcher.tsx [Client Component SSR]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component] 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-client] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-ssr] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/lib/pins.ts:170:1
+Error: Expression expected
+  168 |  * skipping pins already in use to avoid creating conflicts by default.
+  169 |  */
+> 170 | export function assignPins(
+      | ^^^^^^
+  171 |   catalog: Catalog,
+  172 |   board: Board,
+  173 |   enabled: readonly string[],
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/pins.ts [Client Component Browser]
+    ./src/components/Launcher.tsx [Client Component Browser]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/pins.ts [Client Component SSR]
+    ./src/components/Launcher.tsx [Client Component SSR]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component] 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-client] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-ssr] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/lib/pins.ts:170:1
+Error: Expression expected
+  168 |  * skipping pins already in use to avoid creating conflicts by default.
+  169 |  */
+> 170 | export function assignPins(
+      | ^^^^^^
+  171 |   catalog: Catalog,
+  172 |   board: Board,
+  173 |   enabled: readonly string[],
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/pins.ts [Client Component Browser]
+    ./src/components/Launcher.tsx [Client Component Browser]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/pins.ts [Client Component SSR]
+    ./src/components/Launcher.tsx [Client Component SSR]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component] 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-client] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-ssr] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/lib/pins.ts:170:1
+Error: Expression expected
+  168 |  * skipping pins already in use to avoid creating conflicts by default.
+  169 |  */
+> 170 | export function assignPins(
+      | ^^^^^^
+  171 |   catalog: Catalog,
+  172 |   board: Board,
+  173 |   enabled: readonly string[],
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/pins.ts [Client Component Browser]
+    ./src/components/Launcher.tsx [Client Component Browser]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/pins.ts [Client Component SSR]
+    ./src/components/Launcher.tsx [Client Component SSR]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component] 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-client] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-ssr] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/lib/pins.ts:170:1
+Error: Expression expected
+  168 |  * skipping pins already in use to avoid creating conflicts by default.
+  169 |  */
+> 170 | export function assignPins(
+      | ^^^^^^
+  171 |   catalog: Catalog,
+  172 |   board: Board,
+  173 |   enabled: readonly string[],
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/pins.ts [Client Component Browser]
+    ./src/components/Launcher.tsx [Client Component Browser]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/pins.ts [Client Component SSR]
+    ./src/components/Launcher.tsx [Client Component SSR]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component] 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-client] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-ssr] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/lib/pins.ts:170:1
+Error: Expression expected
+  168 |  * skipping pins already in use to avoid creating conflicts by default.
+  169 |  */
+> 170 | export function assignPins(
+      | ^^^^^^
+  171 |   catalog: Catalog,
+  172 |   board: Board,
+  173 |   enabled: readonly string[],
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/pins.ts [Client Component Browser]
+    ./src/components/Launcher.tsx [Client Component Browser]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/pins.ts [Client Component SSR]
+    ./src/components/Launcher.tsx [Client Component SSR]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component] 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-client] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-ssr] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/lib/pins.ts:170:1
+Error: Expression expected
+  168 |  * skipping pins already in use to avoid creating conflicts by default.
+  169 |  */
+> 170 | export function assignPins(
+      | ^^^^^^
+  171 |   catalog: Catalog,
+  172 |   board: Board,
+  173 |   enabled: readonly string[],
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/pins.ts [Client Component Browser]
+    ./src/components/Launcher.tsx [Client Component Browser]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/pins.ts [Client Component SSR]
+    ./src/components/Launcher.tsx [Client Component SSR]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component] 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-client] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-ssr] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+⨯ ./src/lib/pins.ts:170:1
+Error: Expression expected
+  [90m168 |[0m [90m * skipping pins already in use to avoid creating conflicts by default.[0m
+  [90m169 |[0m [90m */[0m
+[31m[1m>[0m [90m170 |[0m [36mexport[0m [36mfunction[0m assignPins(
+  [90m    |[0m [31m[1m^^^^^^[0m
+  [90m171 |[0m   catalog: [33mCatalog[0m,
+  [90m172 |[0m   board: [33mBoard[0m,
+  [90m173 |[0m   enabled: readonly string[],
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/pins.ts [Client Component Browser]
+    ./src/components/Launcher.tsx [Client Component Browser]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/pins.ts [Client Component SSR]
+    ./src/components/Launcher.tsx [Client Component SSR]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+
+
+./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  [90m13 |[0m [36mimport[0m { detectPinConflicts } [36mfrom[0m [32m"@/lib/conflicts"[0m;
+  [90m14 |[0m [36mimport[0m { buildPayload } [36mfrom[0m [32m"@/lib/payload"[0m;
+[31m[1m>[0m [90m15 |[0m [36mimport[0m { [33mALL_PIN_KEYS[0m, assignPins, enableFeature } [36mfrom[0m [32m"@/lib/pins"[0m;
+  [90m   |[0m [31m[1m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+  [90m16 |[0m [36mimport[0m { resolvePartition } [36mfrom[0m [32m"@/lib/pipeline"[0m;
+  [90m17 |[0m [36mimport[0m { useAiSettings } [36mfrom[0m [32m"@/lib/useAiSettings"[0m;
+  [90m18 |[0m [36mimport[0m { usePipeline } [36mfrom[0m [32m"@/lib/usePipeline"[0m;
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-client] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx
+
+
+
+./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  [90m13 |[0m [36mimport[0m { detectPinConflicts } [36mfrom[0m [32m"@/lib/conflicts"[0m;
+  [90m14 |[0m [36mimport[0m { buildPayload } [36mfrom[0m [32m"@/lib/payload"[0m;
+[31m[1m>[0m [90m15 |[0m [36mimport[0m { [33mALL_PIN_KEYS[0m, assignPins, enableFeature } [36mfrom[0m [32m"@/lib/pins"[0m;
+  [90m   |[0m [31m[1m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+  [90m16 |[0m [36mimport[0m { resolvePartition } [36mfrom[0m [32m"@/lib/pipeline"[0m;
+  [90m17 |[0m [36mimport[0m { useAiSettings } [36mfrom[0m [32m"@/lib/useAiSettings"[0m;
+  [90m18 |[0m [36mimport[0m { usePipeline } [36mfrom[0m [32m"@/lib/usePipeline"[0m;
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-ssr] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx
+
+
+[browser] ./src/lib/pins.ts:170:1
+Error: Expression expected
+  168 |  * skipping pins already in use to avoid creating conflicts by default.
+  169 |  */
+> 170 | export function assignPins(
+      | ^^^^^^
+  171 |   catalog: Catalog,
+  172 |   board: Board,
+  173 |   enabled: readonly string[],
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/pins.ts [Client Component Browser]
+    ./src/components/Launcher.tsx [Client Component Browser]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/pins.ts [Client Component SSR]
+    ./src/components/Launcher.tsx [Client Component SSR]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component] 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-client] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-ssr] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] Uncaught Error: ./src/lib/pins.ts:170:1
+Error: Expression expected
+  168 |  * skipping pins already in use to avoid creating conflicts by default.
+  169 |  */
+> 170 | export function assignPins(
+      | ^^^^^^
+  171 |   catalog: Catalog,
+  172 |   board: Board,
+  173 |   enabled: readonly string[],
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/pins.ts [Client Component Browser]
+    ./src/components/Launcher.tsx [Client Component Browser]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/pins.ts [Client Component SSR]
+    ./src/components/Launcher.tsx [Client Component SSR]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+
+[browser] ./src/lib/pins.ts:170:1
+Error: Expression expected
+  168 |  * skipping pins already in use to avoid creating conflicts by default.
+  169 |  */
+> 170 | export function assignPins(
+      | ^^^^^^
+  171 |   catalog: Catalog,
+  172 |   board: Board,
+  173 |   enabled: readonly string[],
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/pins.ts [Client Component Browser]
+    ./src/components/Launcher.tsx [Client Component Browser]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/pins.ts [Client Component SSR]
+    ./src/components/Launcher.tsx [Client Component SSR]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component] 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-client] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-ssr] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/lib/pins.ts:170:1
+Error: Expression expected
+  168 |  * skipping pins already in use to avoid creating conflicts by default.
+  169 |  */
+> 170 | export function assignPins(
+      | ^^^^^^
+  171 |   catalog: Catalog,
+  172 |   board: Board,
+  173 |   enabled: readonly string[],
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/pins.ts [Client Component Browser]
+    ./src/components/Launcher.tsx [Client Component Browser]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/pins.ts [Client Component SSR]
+    ./src/components/Launcher.tsx [Client Component SSR]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component] 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-client] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-ssr] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+⨯ ./src/lib/pins.ts:170:1
+Error: Expression expected
+  [90m168 |[0m [90m * skipping pins already in use to avoid creating conflicts by default.[0m
+  [90m169 |[0m [90m */[0m
+[31m[1m>[0m [90m170 |[0m [36mexport[0m [36mfunction[0m assignPins(
+  [90m    |[0m [31m[1m^^^^^^[0m
+  [90m171 |[0m   catalog: [33mCatalog[0m,
+  [90m172 |[0m   board: [33mBoard[0m,
+  [90m173 |[0m   enabled: readonly string[],
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/pins.ts [Client Component Browser]
+    ./src/components/Launcher.tsx [Client Component Browser]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/pins.ts [Client Component SSR]
+    ./src/components/Launcher.tsx [Client Component SSR]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+
+
+./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  [90m13 |[0m [36mimport[0m { detectPinConflicts } [36mfrom[0m [32m"@/lib/conflicts"[0m;
+  [90m14 |[0m [36mimport[0m { buildPayload } [36mfrom[0m [32m"@/lib/payload"[0m;
+[31m[1m>[0m [90m15 |[0m [36mimport[0m { [33mALL_PIN_KEYS[0m, assignPins, enableFeature } [36mfrom[0m [32m"@/lib/pins"[0m;
+  [90m   |[0m [31m[1m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+  [90m16 |[0m [36mimport[0m { resolvePartition } [36mfrom[0m [32m"@/lib/pipeline"[0m;
+  [90m17 |[0m [36mimport[0m { useAiSettings } [36mfrom[0m [32m"@/lib/useAiSettings"[0m;
+  [90m18 |[0m [36mimport[0m { usePipeline } [36mfrom[0m [32m"@/lib/usePipeline"[0m;
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-client] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx
+
+
+
+./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  [90m13 |[0m [36mimport[0m { detectPinConflicts } [36mfrom[0m [32m"@/lib/conflicts"[0m;
+  [90m14 |[0m [36mimport[0m { buildPayload } [36mfrom[0m [32m"@/lib/payload"[0m;
+[31m[1m>[0m [90m15 |[0m [36mimport[0m { [33mALL_PIN_KEYS[0m, assignPins, enableFeature } [36mfrom[0m [32m"@/lib/pins"[0m;
+  [90m   |[0m [31m[1m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+  [90m16 |[0m [36mimport[0m { resolvePartition } [36mfrom[0m [32m"@/lib/pipeline"[0m;
+  [90m17 |[0m [36mimport[0m { useAiSettings } [36mfrom[0m [32m"@/lib/useAiSettings"[0m;
+  [90m18 |[0m [36mimport[0m { usePipeline } [36mfrom[0m [32m"@/lib/usePipeline"[0m;
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-ssr] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx
+
+
+[browser] Uncaught Error: ./src/lib/pins.ts:170:1
+Error: Expression expected
+  168 |  * skipping pins already in use to avoid creating conflicts by default.
+  169 |  */
+> 170 | export function assignPins(
+      | ^^^^^^
+  171 |   catalog: Catalog,
+  172 |   board: Board,
+  173 |   enabled: readonly string[],
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/pins.ts [Client Component Browser]
+    ./src/components/Launcher.tsx [Client Component Browser]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/pins.ts [Client Component SSR]
+    ./src/components/Launcher.tsx [Client Component SSR]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+
+[browser] ./src/lib/pins.ts:170:1
+Error: Expression expected
+  168 |  * skipping pins already in use to avoid creating conflicts by default.
+  169 |  */
+> 170 | export function assignPins(
+      | ^^^^^^
+  171 |   catalog: Catalog,
+  172 |   board: Board,
+  173 |   enabled: readonly string[],
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/pins.ts [Client Component Browser]
+    ./src/components/Launcher.tsx [Client Component Browser]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/pins.ts [Client Component SSR]
+    ./src/components/Launcher.tsx [Client Component SSR]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component] 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-client] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-ssr] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/lib/pins.ts:170:1
+Error: Expression expected
+  168 |  * skipping pins already in use to avoid creating conflicts by default.
+  169 |  */
+> 170 | export function assignPins(
+      | ^^^^^^
+  171 |   catalog: Catalog,
+  172 |   board: Board,
+  173 |   enabled: readonly string[],
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/pins.ts [Client Component Browser]
+    ./src/components/Launcher.tsx [Client Component Browser]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/pins.ts [Client Component SSR]
+    ./src/components/Launcher.tsx [Client Component SSR]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component] 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-client] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-ssr] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/lib/pins.ts:170:1
+Error: Expression expected
+  168 |  * skipping pins already in use to avoid creating conflicts by default.
+  169 |  */
+> 170 | export function assignPins(
+      | ^^^^^^
+  171 |   catalog: Catalog,
+  172 |   board: Board,
+  173 |   enabled: readonly string[],
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/pins.ts [Client Component Browser]
+    ./src/components/Launcher.tsx [Client Component Browser]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/pins.ts [Client Component SSR]
+    ./src/components/Launcher.tsx [Client Component SSR]
+    ./src/components/Launcher.tsx [Server Component]
+    ./src/app/page.tsx [Server Component] 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-client] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
+[browser] ./src/components/Launcher.tsx:15:1
+Error: Export assignPins doesn't exist in target module
+  13 | import { detectPinConflicts } from "@/lib/conflicts";
+  14 | import { buildPayload } from "@/lib/payload";
+> 15 | import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 | import { resolvePartition } from "@/lib/pipeline";
+  17 | import { useAiSettings } from "@/lib/useAiSettings";
+  18 | import { usePipeline } from "@/lib/usePipeline";
+
+The export assignPins was not found in module [project]/src/lib/pins.ts [app-ssr] (ecmascript).
+Did you mean to import pinOptions?
+All exports of the module are statically known (It doesn't have dynamic exports). So it's known statically that the requested export doesn't exist.
+
+Import trace:
+  Server Component:
+    ./src/components/Launcher.tsx
+    ./src/app/page.tsx 
