@@ -104,9 +104,9 @@
       "pin_type": "i2c",
       "bus": "I2C",
       "i2c_address": "0x3C",
-      "config_fields": ["oled_sda", "oled_scl"],
-      "optional_config_fields": ["oled_addr", "oled_refresh_ms"],
-      "notes": "Uses the board default_i2c pins when oled_sda/oled_scl are omitted."
+      "config_fields": [],
+      "optional_config_fields": ["oled_sda", "oled_scl", "oled_addr", "oled_refresh_ms"],
+      "notes": "Defaults to the board default_i2c pins (ESP32: 21/22, ESP8266: 4/5) when oled_sda/oled_scl are omitted."
     },
     {
       "id": "ota",
