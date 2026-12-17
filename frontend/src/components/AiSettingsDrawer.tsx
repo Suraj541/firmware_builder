@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useEffect, useId, useRef, useState } from "react";
 import { Led } from "@/components/ui";
@@ -39,6 +39,23 @@ export function AiSettingsDrawer({
   onSave,
   onClear,
 }: AiSettingsDrawerProps) {
+  if (!open) return null;
+  return (
+    <AiSettingsDrawerBody
+      onClose={onClose}
+      settings={settings}
+      onSave={onSave}
+      onClear={onClear}
+    />
+  );
+}
+
+function AiSettingsDrawerBody({
+  onClose,
+  settings,
+  onSave,
+  onClear,
+}: Omit<AiSettingsDrawerProps, "open">) {
   const titleId = useId();
   const [draft, setDraft] = useState<AiSettings | null>(settings);
   const [touched, setTouched] = useState(false);
@@ -48,21 +65,12 @@ export function AiSettingsDrawer({
   const firstFieldRef = useRef<HTMLSelectElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  // Re-seed the draft when the drawer opens or the stored value arrives.
   useEffect(() => {
-    if (open) {
-      setDraft(settings);
-      setTouched(false);
-      setTest({ kind: "idle" });
-      setShowKey(false);
-      setJustSaved(false);
-    }
     return () => abortRef.current?.abort();
-  }, [open, settings]);
+  }, []);
 
   // Escape to close + focus management.
   useEffect(() => {
-    if (!open) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
@@ -74,9 +82,7 @@ export function AiSettingsDrawer({
       window.clearTimeout(timer);
       previous?.focus?.();
     };
-  }, [open, onClose]);
-
-  if (!open) return null;
+  }, [onClose]);
 
   const current = draft ?? settings;
   if (!current) {
