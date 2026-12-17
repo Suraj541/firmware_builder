@@ -159,6 +159,16 @@ export function reconcilePins(
       preferred === undefined ? boardPins(board) : [preferred, ...boardPins(board)];
     const pick = candidates.find(
       (pin) => pinBlockReason(board, feature, pin) === null && !taken.has(pin),
+    );
+    if (pick !== undefined) {
+      next[key] = pick;
+      taken.add(pick);
+    }
+  }
+
+  return next;
+}
+
 /**
  * Honour the user's explicit pin choices even when they collide, so a conflict
  * is surfaced as a live alert instead of being silently auto-corrected.
@@ -202,16 +212,6 @@ export function assignPins(
       preferred === undefined ? boardPins(board) : [preferred, ...boardPins(board)];
     const pick = candidates.find(
       (pin) => pinBlockReason(board, feature, pin) === null && !taken.has(pin),
-    );
-    if (pick !== undefined) {
-      next[key] = pick;
-      taken.add(pick);
-    }
-  }
-
-  return next;
-}
-
     );
     if (pick !== undefined) {
       next[key] = pick;
