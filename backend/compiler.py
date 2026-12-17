@@ -58,7 +58,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+import ai_validator
 import board_flash
+import sim_verify
 
 # --------------------------------------------------------------------------- #
 # Configuration
@@ -96,51 +98,51 @@ MAX_PIO_LOG_CHARS = 4096
 MAX_FEATURES = 24
 MAX_CONFIG_FIELDS = 48
 
-# --- QEMU simulation boot test --------------------------------------------- #
-# The bundled Espressif QEMU fork (tools/qemu/qemu/bin) exposes Xtensa machines
-# for ESP32/ESP32-S3 and RISC-V machines for C3/C5/C6/H2/P4. There is NO machine
-# for ESP32-S2 (or ESP8266), so those boards report "skipped" rather than a
-# false pass. chip_family -> (binary stem, -machine name).
-QEMU_MACHINES: Dict[str, Tuple[str, str]] = {
-    "ESP32": ("qemu-system-xtensa", "esp32"),
-    "ESP32-S3": ("qemu-system-xtensa", "esp32s3"),
-    "ESP32-C3": ("qemu-system-riscv32", "esp32c3"),
-    "ESP32-C5": ("qemu-system-riscv32", "esp32c5"),
-    "ESP32-C6": ("qemu-system-riscv32", "esp32c6"),
-    "ESP32-H2": ("qemu-system-riscv32", "esp32h2"),
-    "ESP32-P4": ("qemu-system-riscv32", "esp32p4"),
-}
-
+# --- QEMU / Simulation Verification ---------------------------------------- #
+# All pre-flash verification (pio check, esptool image-info, partition table
+# validation, and QEMU boot test) lives in backend/sim_verify.py.
+QEMU_MACHINES = sim_verify.QEMU_MACHINES
 QEMU_BIN_DIR = PROJECT_ROOT / "tools" / "qemu" / "qemu" / "bin"
 QEMU_FLASH_BYTES = 4 * 1024 * 1024        # the task contract: a 4 MB flash image
-QEMU_BOOT_SECONDS = int(os.environ.get("QEMU_BOOT_SECONDS", "4"))
-QEMU_MERGE_TIMEOUT = 120
-QEMU_MAX_LOG_CHARS = 4096
-
-# Fatal patterns in the UART output. `invalid header` is the ROM loader's
-# "invalid header: 0xffffffff" (blank/corrupt flash at the app offset);
-# "Guru Meditation Error" and "Backtrace:" are the ESP-IDF panic signatures.
-QEMU_FAILURE_PATTERNS = (
-    ("Guru Meditation Error", "Guru Meditation Error (CPU exception)"),
-    ("Backtrace:", "panic backtrace"),
-    ("invalid header", "invalid image header (ROM rejected the app)"),
-)
-
-# Printed by firmware_core/src/main.cpp once setup() finishes. Its presence is
-# positive proof the app actually ran, not merely that the ROM started.
-QEMU_BOOT_BANNER = "=== firmware_core boot ==="
-QEMU_SETUP_DONE = "=== setup complete ==="
-
-# QEMU does not emulate the Wi-Fi/BT radio or the PHY calibration hardware. Any
-# firmware that brings up Wi-Fi, BLE, ESP-NOW, Wi-Fi provisioning or OTA will
-# therefore assert in esp_phy_enable() *on the emulator* even though it is
-# correct on silicon. Such a build is reported as "skipped" (with the captured
-# UART) rather than failed, so the pipeline never blocks a good image on a
-# limitation of the simulator.
+QEMU_BOOT_SECONDS = sim_verify.BOOT_TIMEOUT
+QEMU_BOOT_BANNER = sim_verify.BOOT_BANNER
+QEMU_SETUP_DONE = sim_verify.BOOT_SETUP_DONE
 QEMU_RADIO_FEATURES = frozenset(
     {"wifi", "mqtt", "ota", "ble_beacon", "esp_now", "captive_portal"}
 )
 QEMU_RADIO_ASSERT = "phy_module_has_clock_bits"
+
+# Canonical chip-variant shorthands mapped onto catalog board ids so requests
+# naming a chip family (e.g. "esp32s3", "esp32c6", "esp32h2", "esp32p4") or a
+# PlatformIO board id (e.g. "esp32-h2-devkitm-1") resolve cleanly through the
+# catalog allow-list.
+_CHIP_VARIANT_ALIASES: Dict[str, str] = {
+    "esp32": "esp32dev",
+    "esp32s2": "esp32-s2-saola-1",
+    "esp32-s2": "esp32-s2-saola-1",
+    "esp32s3": "esp32-s3-devkitc-1",
+    "esp32-s3": "esp32-s3-devkitc-1",
+    "esp32c3": "esp32-c3-devkitm-1",
+    "esp32-c3": "esp32-c3-devkitm-1",
+    "esp32c5": "esp32-c5-devkitc-1",
+    "esp32-c5": "esp32-c5-devkitc-1",
+    "esp32c6": "esp32-c6-devkitc-1",
+    "esp32-c6": "esp32-c6-devkitc-1",
+    "esp32h2": "esp32h2",
+    "esp32-h2": "esp32h2",
+    "esp32-h2-devkitm-1": "esp32h2",
+    "esp32p4": "esp32p4",
+    "esp32-p4": "esp32p4",
+    "esp8266": "nodemcuv2",
+}
+
+# Features incompatible with specific SoC radios (verified from platform JSONs).
+_UNSUPPORTED_FEATURES_BY_CHIP: Dict[str, frozenset[str]] = {
+    "ESP32-S2": frozenset({"ble_beacon"}),
+    "ESP32-H2": frozenset({"wifi", "captive_portal", "mqtt", "http_webhook", "websocket", "ota", "esp_now"}),
+    "ESP32-P4": frozenset({"wifi", "captive_portal", "mqtt", "http_webhook", "websocket", "ota", "esp_now", "ble_beacon"}),
+    "ESP8266": frozenset({"ble_beacon", "esp_now"}),
+}
 
 # esp-web-tools flash offsets. The *application* image is always at 0x10000 on
 # every ESP32 family and at 0x0 on ESP8266. The second-stage bootloader is NOT
@@ -183,7 +185,17 @@ app.add_middleware(
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=False,
     allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
+    allow_headers=[
+        "Content-Type",
+        "X-AI-Provider",
+        "X-AI-Base-Url",
+        "X-AI-Api-Key",
+        "X-AI-Model",
+        "provider",
+        "base_url",
+        "api_key",
+        "model",
+    ],
 )
 
 # --------------------------------------------------------------------------- #
@@ -501,12 +513,12 @@ _CONFIG_RULES: Dict[str, Tuple[str, Any]] = {
     "mqtt_topic": ("MQTT_TOPIC", lambda v, b: cpp_escape(_full_match(_RE_MQTT_TOPIC, v, "mqtt_topic"))),
     "mqtt_port": ("MQTT_PORT", lambda v, b: str(_port(v, "mqtt_port"))),
     "mqtt_client_id": ("MQTT_CLIENT_ID", lambda v, b: cpp_escape(_full_match(_RE_SAFE_TEXT, v, "mqtt_client_id"))),
-    "dht_pin": ("DHT_PIN", lambda v, b: str(validate_gpio(v, b, "dht_pin"))),
+    "dht_pin": ("DHT_PIN", lambda v, b: str(validate_output_gpio(v, b, "dht_pin"))),
     "relay_pin": ("RELAY_PIN", lambda v, b: str(validate_output_gpio(v, b, "relay_pin"))),
     "relay_active_low": ("RELAY_ACTIVE_LOW", lambda v, b: _flag(v, "relay_active_low")),
     "relay_default_on": ("RELAY_DEFAULT_ON", lambda v, b: _flag(v, "relay_default_on")),
-    "oled_sda": ("OLED_SDA", lambda v, b: str(validate_gpio(v, b, "oled_sda"))),
-    "oled_scl": ("OLED_SCL", lambda v, b: str(validate_gpio(v, b, "oled_scl"))),
+    "oled_sda": ("OLED_SDA", lambda v, b: str(validate_output_gpio(v, b, "oled_sda"))),
+    "oled_scl": ("OLED_SCL", lambda v, b: str(validate_output_gpio(v, b, "oled_scl"))),
     "oled_addr": ("OLED_ADDR", lambda v, b: _hex_byte(v, "oled_addr")),
     "oled_refresh_ms": ("OLED_REFRESH_MS", lambda v, b: f"{_bounded_int(v, 'oled_refresh_ms', 100, 60000)}UL"),
     "ota_hostname": ("OTA_HOSTNAME", lambda v, b: cpp_escape(_full_match(_RE_OTA_HOST, v, "ota_hostname"))),
@@ -531,11 +543,11 @@ _CONFIG_RULES: Dict[str, Tuple[str, Any]] = {
     "ws_path": ("WS_PATH", lambda v, b: cpp_escape(_full_match(_RE_URL_PATH, v, "ws_path"))),
 
     # --- Sensors ----------------------------------------------------------- #
-    "bme_sda": ("BME_SDA", lambda v, b: str(validate_gpio(v, b, "bme_sda"))),
-    "bme_scl": ("BME_SCL", lambda v, b: str(validate_gpio(v, b, "bme_scl"))),
+    "bme_sda": ("BME_SDA", lambda v, b: str(validate_output_gpio(v, b, "bme_sda"))),
+    "bme_scl": ("BME_SCL", lambda v, b: str(validate_output_gpio(v, b, "bme_scl"))),
     "bme_addr": ("BME_ADDR", lambda v, b: _hex_byte(v, "bme_addr")),
-    "mpu_sda": ("MPU_SDA", lambda v, b: str(validate_gpio(v, b, "mpu_sda"))),
-    "mpu_scl": ("MPU_SCL", lambda v, b: str(validate_gpio(v, b, "mpu_scl"))),
+    "mpu_sda": ("MPU_SDA", lambda v, b: str(validate_output_gpio(v, b, "mpu_sda"))),
+    "mpu_scl": ("MPU_SCL", lambda v, b: str(validate_output_gpio(v, b, "mpu_scl"))),
     "mpu_addr": ("MPU_ADDR", lambda v, b: _hex_byte(v, "mpu_addr")),
     "ultrasonic_trig_pin": ("ULTRASONIC_TRIG_PIN", lambda v, b: str(validate_output_gpio(v, b, "ultrasonic_trig_pin"))),
     "ultrasonic_echo_pin": ("ULTRASONIC_ECHO_PIN", lambda v, b: str(validate_gpio(v, b, "ultrasonic_echo_pin"))),
@@ -694,6 +706,22 @@ class BuildRequest(BaseModel):
         return v
 
 
+class AiBuildRequest(BuildRequest):
+    """Build request for /api/ai-validate-and-build with optional custom rule prompt."""
+
+    custom_rule_prompt: Optional[str] = Field(
+        default=None, max_length=ai_validator.MAX_CUSTOM_PROMPT_CHARS
+    )
+
+    @field_validator("custom_rule_prompt")
+    @classmethod
+    def _check_custom_prompt(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        return cleaned or None
+
+
 # --------------------------------------------------------------------------- #
 # Request resolution
 # --------------------------------------------------------------------------- #
@@ -702,7 +730,7 @@ class BuildRequest(BaseModel):
 class ResolvedBuild:
     """Everything needed to render and compile, fully validated."""
 
-    __slots__ = ("board", "feature_ids", "partition", "defines")
+    __slots__ = ("board", "feature_ids", "partition", "defines", "merged_config")
 
     def __init__(
         self,
@@ -710,20 +738,41 @@ class ResolvedBuild:
         feature_ids: List[str],
         partition: Dict[str, Any],
         defines: List[Tuple[str, str]],
+        merged_config: Optional[Dict[str, Any]] = None,
     ) -> None:
         self.board = board
         self.feature_ids = feature_ids
         self.partition = partition
         self.defines = defines
+        self.merged_config = dict(merged_config or {})
 
 
-def resolve_request(req: BuildRequest, catalog: Dict[str, Any]) -> ResolvedBuild:
+def resolve_board(board_id: str, catalog: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Resolve a catalog key, board_id, or chip variant alias inside the catalog."""
+    boards = catalog["boards"]
+    if board_id in boards:
+        return boards[board_id]
+    for entry in boards.values():
+        if entry.get("board_id") == board_id:
+            return entry
+    alias_key = _CHIP_VARIANT_ALIASES.get(board_id.strip().lower())
+    if alias_key and alias_key in boards:
+        return boards[alias_key]
+    return None
+
+
+def resolve_request(
+    req: BuildRequest,
+    catalog: Dict[str, Any],
+    *,
+    allow_unbuildable: bool = False,
+) -> ResolvedBuild:
     """Validate the request against the catalog and render all config macros.
 
     Raises HTTPException(400) with a structured detail on any violation.
     """
     boards = catalog["boards"]
-    board = boards.get(req.board_id)
+    board = resolve_board(req.board_id, catalog)
     if board is None:
         raise HTTPException(
             status_code=400,
@@ -738,11 +787,23 @@ def resolve_request(req: BuildRequest, catalog: Dict[str, Any]) -> ResolvedBuild
     by_id = {f["id"]: f for f in catalog["features"]}
     partition = resolve_partition(feature_ids, catalog)
 
+    unsupported = _UNSUPPORTED_FEATURES_BY_CHIP.get(board["chip_family"], frozenset())
+    bad_features = [fid for fid in feature_ids if fid in unsupported]
+    if bad_features:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": "selected features are not supported on this chip family",
+                "chip_family": board["chip_family"],
+                "unsupported": bad_features,
+            },
+        )
+
     # Some catalog boards are documented but not compilable on the installed
     # PlatformIO platform (e.g. ESP32-P4: espressif32 9.x ships no board JSON).
     # Fail with a precise, actionable 400 instead of an opaque compiler error
     # twenty minutes into a build.
-    if board.get("buildable", True) is False:
+    if not allow_unbuildable and board.get("buildable", True) is False:
         raise HTTPException(
             status_code=400,
             detail={
@@ -836,23 +897,17 @@ def resolve_request(req: BuildRequest, catalog: Dict[str, Any]) -> ResolvedBuild
             detail={"error": "invalid config values", "fields": errors},
         )
 
-    # Cross-field: a strapping pin cannot be shared between two output features.
-    pin_owners: Dict[int, str] = {}
-    for key, raw in merged.items():
-        if key.endswith("_pin") and isinstance(raw, int) and not isinstance(raw, bool):
-            owner = key[:-4]
-            if raw in pin_owners:
-                raise HTTPException(
-                    status_code=400,
-                    detail={
-                        "error": "GPIO pin conflict",
-                        "pin": raw,
-                        "used_by": [pin_owners[raw], owner],
-                    },
-                )
-            pin_owners[raw] = owner
+    pin_errors, _pin_log = ai_validator.check_pin_conflicts(board, feature_ids, merged)
+    if pin_errors:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": "GPIO pin conflict",
+                "issues": pin_errors,
+            },
+        )
 
-    return ResolvedBuild(board, feature_ids, partition, defines)
+    return ResolvedBuild(board, feature_ids, partition, defines, merged_config=merged)
 
 
 # --------------------------------------------------------------------------- #
@@ -877,9 +932,13 @@ def render_platformio_ini(resolved: ResolvedBuild, catalog: Dict[str, Any]) -> s
             raise CatalogError(f"feature '{fid}' has unsafe flag {flag!r}")
         flags.append(f"-D {flag}")
 
+    is_esp32 = board["chip_family"] in ESP32_FAMILIES
     libs: List[str] = []
     for fid in resolved.feature_ids:
         for lib in by_id[fid].get("lib_deps", []) or []:
+            if not is_esp32 and lib.startswith("madhephaestus/ESP32Servo"):
+                # servo_mod.h uses the bundled ESP8266 core <Servo.h>.
+                continue
             # Registry spec: owner/Name@constraint
             if not re.fullmatch(
                 r"[A-Za-z0-9_.\-]+/[A-Za-z0-9_.\- ]+@[A-Za-z0-9_.^<>=*\-]+", lib
@@ -989,38 +1048,9 @@ def pio_argv() -> List[str]:
 _PIO_LAUNCHER_CACHE: Optional[List[str]] = None
 
 
-def find_esptool() -> Optional[List[str]]:
-    """Locate a modern esptool able to `merge-bin`.
-
-    Preference order, all server-controlled:
-
-      1. `esptool` on PATH.
-      2. `python -m esptool` -- the console script's module form, used when the
-         package is importable by this interpreter (esptool >= 3.1 supports
-         merge-bin; >= 5 renamed it merge-bin with hyphenated subcommands).
-      3. PlatformIO's bundled `tool-esptool` binary, which ships esptool 5.x.
-
-    PlatformIO's `tool-esptoolpy` package is deliberately NOT preferred: the
-    version pinned by espressif32 9.x is esptool 3.0, which predates merge-bin
-    entirely. `tool-esptool` (the Rust/PyInstaller 5.x build) does have it.
-    """
-    found = shutil.which("esptool")
-    if found:
-        return [found]
-
-    try:
-        import importlib.util
-
-        if importlib.util.find_spec("esptool") is not None:
-            return [sys.executable, "-m", "esptool"]
-    except (ImportError, ValueError):  # pragma: no cover
-        pass
-
-    packages = Path.home() / ".platformio" / "packages"
-    for candidate in sorted(packages.glob("tool-esptool/esptool*")):
-        if candidate.suffix.lower() == ".exe" or candidate.is_file():
-            return [str(candidate)]
-    return None
+# Consolidated into backend/sim_verify.py; aliases kept for callers/tests.
+find_esptool = sim_verify.find_esptool
+qemu_binary = sim_verify.find_qemu
 
 
 class BuildFailure(Exception):
@@ -1033,267 +1063,12 @@ class BuildFailure(Exception):
         self.status = status
 
 
-# --------------------------------------------------------------------------- #
-# QEMU simulation boot test
-# --------------------------------------------------------------------------- #
-#
-# Everything here is server-controlled. `project_dir` comes from
-# tempfile.mkdtemp(); `board_id` and `chip_family` come from
-# features_catalog.json, which load_catalog() has already constrained to
-# `[A-Za-z0-9_.-]`. QEMU and esptool are invoked with fixed argv lists and
-# shell=False, so neither a board name nor a filename can inject a command.
-
-
-def qemu_binary(chip_family: str) -> Optional[Path]:
-    """Resolve the bundled QEMU binary for a chip family, or None."""
-    spec = QEMU_MACHINES.get(chip_family)
-    if spec is None:
-        return None
-    stem = spec[0]
-    for suffix in (".exe", ""):
-        candidate = QEMU_BIN_DIR / f"{stem}{suffix}"
-        if candidate.is_file():
-            return candidate
-    # Fall back to PATH (a system QEMU), but only for a known-good name.
-    found = shutil.which(stem)
-    return Path(found) if found else None
-
-
-def _as_text(value: Any) -> str:
-    if value is None:
-        return ""
-    if isinstance(value, bytes):
-        return value.decode("utf-8", errors="replace")
-    return str(value)
-
-
-def _merge_flash_image(
-    esptool: List[str], project_dir: Path, build_dir: Path, chip_family: str
-) -> Tuple[Optional[Path], List[str]]:
-    """Merge bootloader + partitions + app into a 4 MB flash image.
-
-    Uses `esptool merge-bin` with the chip's real offsets taken from
-    board_flash.py (they are NOT uniform: 0x0 on S3/C3/C6/H2, 0x2000 on C5/P4,
-    0x1000 on ESP32/S2). Returns (path, log_lines).
-    """
-    log: List[str] = []
-    app = build_dir / "firmware.bin"
-    if not app.is_file():
-        log.append("firmware.bin missing from the build directory")
-        return None, log
-
-    segments: List[Tuple[int, Path]] = []
-    for _name, filename, offset in board_flash.boot_artifacts(chip_family):
-        src = build_dir / filename
-        if not src.is_file():
-            log.append(f"{filename} missing from the build directory")
-            return None, log
-        segments.append((offset, src))
-
-    # boot_app0.bin seeds otadata for OTA-capable tables. It ships with the
-    # framework, not the build output; omit it when unavailable rather than
-    # failing the simulation (a factory-only image boots without it).
-    boot_app0 = board_flash.framework_boot_app0()
-    if boot_app0 is not None:
-        segments.append((board_flash.BOOT_APP0_OFFSET, boot_app0))
-    else:
-        log.append("boot_app0.bin not found; merging without otadata seed")
-
-    segments.append((board_flash.APP_OFFSET, app))
-    segments.sort(key=lambda item: item[0])
-
-    out = project_dir / "qemu_flash.bin"
-    argv = esptool + [
-        "--chip",
-        board_flash.CHIP_MCU.get(chip_family, "esp32"),
-        "merge-bin",
-        "-o",
-        str(out),
-        "--pad-to-size",
-        "4MB",
-    ]
-    for offset, path in segments:
-        argv += [f"0x{offset:x}", str(path)]
-
-    log.append(
-        "esptool merge-bin " + " ".join(f"0x{o:x}:{p.name}" for o, p in segments)
-    )
-    try:
-        proc = subprocess.run(
-            argv,
-            capture_output=True,
-            text=True,
-            timeout=QEMU_MERGE_TIMEOUT,
-            shell=False,
-        )
-    except subprocess.TimeoutExpired:
-        log.append(f"esptool merge-bin exceeded {QEMU_MERGE_TIMEOUT}s")
-        return None, log
-    except OSError as exc:
-        log.append(f"could not run esptool: {exc}")
-        return None, log
-
-    if proc.returncode != 0 or not out.is_file():
-        tail = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
-        log.append("esptool merge-bin failed: " + tail[-600:])
-        return None, log
-
-    log.append(f"qemu_flash.bin = {out.stat().st_size} bytes")
-    return out, log
-
-
-def _run_qemu(
-    qemu: Path, machine: str, flash: Path, project_dir: Path
-) -> Tuple[str, List[str]]:
-    """Boot the flash image headless for QEMU_BOOT_SECONDS; return UART text.
-
-    `-nographic` puts the emulated UART on stdio. The firmware runs forever by
-    design (a superloop), so the timeout is the normal exit path -- not an
-    error -- and whatever was printed is what we judge.
-    """
-    log: List[str] = []
-    argv = [
-        str(qemu),
-        "-nographic",
-        "-machine",
-        machine,
-        "-drive",
-        f"file={flash},if=mtd,format=raw",
-    ]
-    log.append("qemu " + " ".join(argv[1:]))
-    try:
-        proc = subprocess.run(
-            argv,
-            capture_output=True,
-            text=True,
-            timeout=QEMU_BOOT_SECONDS,
-            shell=False,
-            cwd=str(project_dir),
-        )
-        output = (proc.stdout or "") + (proc.stderr or "")
-    except subprocess.TimeoutExpired as exc:
-        # Expected: the firmware never exits. Collect what it printed.
-        output = _as_text(exc.stdout) + _as_text(exc.stderr)
-        log.append(f"QEMU stopped after {QEMU_BOOT_SECONDS}s (firmware still running)")
-    except OSError as exc:
-        log.append(f"could not start QEMU: {exc}")
-        return "", log
-    return output, log
-
-
-def simulate_in_qemu(
-    project_dir: Path,
-    board_id: str,
-    chip_family: str,
-    enabled_features: Optional[List[str]] = None,
-) -> Dict[str, Any]:
-    """Boot the compiled firmware in QEMU and inspect its UART output.
-
-    Returns a JSON-ready dict with keys: status ("passed" | "failed" |
-    "skipped"), summary, log (ordered lines), uart (bounded capture), machine.
-
-    Failure detection follows the task contract: a Guru Meditation Error, a
-    Backtrace:, or an "invalid header" from the ROM loader fails the build.
-    Absence of all three is NOT sufficient for a pass -- the firmware's own boot
-    banner must appear, otherwise a silent boot (ROM ran, app never did) would
-    be scored as success.
-    """
-    result: Dict[str, Any] = {
-        "status": "skipped",
-        "summary": "",
-        "log": [],
-        "uart": "",
-        "machine": None,
-    }
-    log: List[str] = result["log"]
-    features = set(enabled_features or [])
-
-    spec = QEMU_MACHINES.get(chip_family)
-    if spec is None:
-        result["summary"] = f"QEMU has no machine for {chip_family}"
-        log.append(
-            f"no bundled QEMU machine for {chip_family} "
-            f"(supported: {', '.join(sorted(QEMU_MACHINES))})"
-        )
-        return result
-
-    machine = spec[1]
-    result["machine"] = machine
-
-    qemu = qemu_binary(chip_family)
-    if qemu is None:
-        result["summary"] = f"{spec[0]} is not installed"
-        log.append(f"{spec[0]} not found under {QEMU_BIN_DIR} or on PATH")
-        return result
-
-    esptool = find_esptool()
-    if esptool is None:
-        result["summary"] = "esptool not available to merge the flash image"
-        log.append(
-            "no esptool with merge-bin support found "
-            "(checked PATH, module, and PlatformIO tool-esptool)"
-        )
-        return result
-
-    build_dir = project_dir / ".pio" / "build" / board_id
-    flash, merge_log = _merge_flash_image(esptool, project_dir, build_dir, chip_family)
-    log.extend(merge_log)
-    if flash is None:
-        result["status"] = "failed"
-        result["summary"] = "could not assemble the flash image"
-        return result
-
-    uart, run_log = _run_qemu(qemu, machine, flash, project_dir)
-    log.extend(run_log)
-    result["uart"] = uart[-QEMU_MAX_LOG_CHARS:]
-
-    # A radio-enabled build cannot finish booting in QEMU (no PHY modelled).
-    # Recognise that specific assert and report "skipped", not "failed".
-    if QEMU_RADIO_ASSERT in uart:
-        result["status"] = "skipped"
-        result["summary"] = (
-            "app started, then hit the Wi-Fi PHY assert (QEMU emulates no radio)"
-        )
-        log.append(
-            "esp_phy_enable() asserted: QEMU does not model the Wi-Fi/BT PHY, so "
-            "radio-enabled firmware cannot complete boot here. The image is valid; "
-            "this is a simulator limitation, not a firmware fault."
-        )
-        if features & QEMU_RADIO_FEATURES:
-            log.append(f"radio features in this build: {', '.join(sorted(features & QEMU_RADIO_FEATURES))}")
-        return result
-
-    # Any fatal pattern is an unambiguous failure.
-    for needle, label in QEMU_FAILURE_PATTERNS:
-        if needle in uart:
-            result["status"] = "failed"
-            result["summary"] = f"UART shows {label}"
-            log.append(f"fatal pattern found in UART: {needle!r}")
-            return result
-
-    # No fatal pattern. Require positive evidence that the application ran.
-    if QEMU_BOOT_BANNER in uart:
-        done = QEMU_SETUP_DONE in uart
-        result["status"] = "passed"
-        result["summary"] = (
-            f"{chip_family} booted; setup() completed"
-            if done
-            else f"{chip_family} booted and reached setup()"
-        )
-        log.append("boot banner observed on the emulated UART")
-        return result
-
-    # The ROM ran (reset banner) but the app never printed anything.
-    if "rst:" in uart or "boot:" in uart:
-        result["status"] = "failed"
-        result["summary"] = "chip reset but the application never started"
-        log.append("ROM reset banner seen, but no firmware banner followed")
-        return result
-
-    result["status"] = "failed"
-    result["summary"] = "no UART output captured from the emulated chip"
-    log.append("QEMU produced no recognisable boot output")
-    return result
+def _cleanup_job_artifacts(job_id: str) -> None:
+    for path in OUTPUT_DIR.glob(f"{job_id}.*"):
+        try:
+            path.unlink()
+        except OSError:
+            pass
 
 
 def compile_firmware(
@@ -1399,20 +1174,28 @@ def compile_firmware(
                 shutil.copy2(boot_app0, dst)
                 artifacts["boot_app0"] = dst.name
 
-        # --- QEMU simulation boot test ---------------------------------- #
-        # Run after a successful `pio run`, on the freshly built project. A
-        # "failed" simulation means the image panicked on boot; a "skipped" one
-        # means the simulator could not model this chip/feature set. Only
-        # "failed" aborts the build -- see simulate_in_qemu().
-        simulation = simulate_in_qemu(
-            project_dir,
-            board_id=board["board_id"],
-            chip_family=chip_family,
-            enabled_features=resolved.feature_ids,
+        # --- Simulation & verification step ----------------------------- #
+        # Runs pio check (--skip-packages), esptool image-info, binary
+        # partition-table / slot-limit validation, and QEMU boot test (or clean
+        # fallback when QEMU is unavailable for the host or SoC).
+        max_app_bytes = ai_validator.partition_app_limit(
+            resolved.partition["file"], chip_family
         )
-        if simulation["status"] == "failed":
+        simulation = sim_verify.verify_build(
+            project_dir,
+            env_name=env_name,
+            chip_family=chip_family,
+            output_dir=OUTPUT_DIR,
+            artifacts=artifacts,
+            run_boot=True,
+            ota_capable=bool(resolved.partition.get("ota_capable")),
+            max_app_bytes=max_app_bytes,
+        )
+        simulation["size_bytes"] = bin_dst.stat().st_size
+        if not simulation["ok"]:
+            _cleanup_job_artifacts(job_id)
             raise BuildFailure(
-                "firmware compiled but failed the QEMU boot test: "
+                "firmware compiled but failed simulation verification: "
                 + simulation["summary"],
                 log="\n".join(simulation["log"])[-MAX_PIO_LOG_CHARS:],
                 status=400,
@@ -1436,6 +1219,7 @@ def compile_firmware(
                         "status": simulation["status"],
                         "summary": simulation["summary"],
                         "machine": simulation["machine"],
+                        "checks": simulation.get("checks", []),
                     },
                 }
             ),
@@ -1507,8 +1291,10 @@ def _stage(stage_id: str, label: str, status: str, summary: str, log: List[str])
     }
 
 
-def _validation_stage(resolved: ResolvedBuild) -> Dict[str, Any]:
-    """Stage 1. Validation already ran in resolve_request(); report what it proved."""
+def _validation_stage(
+    resolved: ResolvedBuild, validation_log: Optional[List[str]] = None
+) -> Dict[str, Any]:
+    """Stage 1. Report catalog validation, pin/partition/C++ rules, and AI review."""
     board = resolved.board
     log = [
         f"board {board['board_id']} ({board.get('chip_family', '?')}) "
@@ -1518,24 +1304,33 @@ def _validation_stage(resolved: ResolvedBuild) -> Dict[str, Any]:
         f"({'OTA-capable' if resolved.partition.get('ota_capable') else 'single slot'})",
         f"{len(resolved.defines)} config macro(s) validated and rendered",
     ]
+    if validation_log:
+        log.extend(validation_log)
     return _stage(
         STAGE_VALIDATE,
-        "AI Rule Validation",
+        "AI Rule Check",
         "success",
         f"{len(resolved.feature_ids)} feature(s) · {resolved.partition['file']}",
         log,
     )
 
 
-def _compile_stage(resolved: ResolvedBuild) -> Dict[str, Any]:
+def _compile_stage(resolved: ResolvedBuild, simulation: Dict[str, Any]) -> Dict[str, Any]:
+    size_bytes = simulation.get("size_bytes")
+    size_note = f" ({size_bytes:,} B)" if isinstance(size_bytes, int) else ""
     return _stage(
         STAGE_COMPILE,
         "PlatformIO Compile",
         "success",
-        f"firmware.bin built · {resolved.partition['file']}",
+        f"firmware.bin built{size_note} · {resolved.partition['file']}",
         [
             f"pio run ({resolved.board['board_id']})",
             f"partition table {resolved.partition['file']} applied",
+            *(
+                [f"firmware.bin size: {size_bytes:,} bytes"]
+                if isinstance(size_bytes, int)
+                else []
+            ),
         ],
     )
 
@@ -1546,7 +1341,7 @@ def _boot_stage(simulation: Dict[str, Any]) -> Dict[str, Any]:
     ui_status = {"passed": "success", "failed": "error", "skipped": "warning"}[status]
     return _stage(
         STAGE_BOOT,
-        "QEMU Simulation Boot Test",
+        "Simulation Boot Test",
         ui_status,
         simulation["summary"] or status,
         list(simulation["log"]) + _uart_lines(simulation.get("uart", "")),
@@ -1563,7 +1358,7 @@ def _flash_stage(job_id: str, simulation: Dict[str, Any]) -> Dict[str, Any]:
     """Stage 4. Always ready: a simulation limitation never blocks flashing."""
     summary = "Ready to flash over Web Serial"
     if simulation["status"] == "skipped":
-        summary = "Ready to flash (simulation skipped)"
+        summary = "Ready to flash (image & partition verified)"
     return _stage(
         STAGE_FLASH,
         "Ready to Flash",
@@ -1577,19 +1372,25 @@ def _flash_stage(job_id: str, simulation: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def build_pipeline(
-    resolved: ResolvedBuild, job_id: str, simulation: Dict[str, Any]
+    resolved: ResolvedBuild,
+    job_id: str,
+    simulation: Dict[str, Any],
+    validation_log: Optional[List[str]] = None,
 ) -> List[Dict[str, Any]]:
     """The four console stages, in order."""
     return [
-        _validation_stage(resolved),
-        _compile_stage(resolved),
+        _validation_stage(resolved, validation_log),
+        _compile_stage(resolved, simulation),
         _boot_stage(simulation),
         _flash_stage(job_id, simulation),
     ]
 
 
 def build_response(
-    resolved: ResolvedBuild, job_id: str, simulation: Dict[str, Any]
+    resolved: ResolvedBuild,
+    job_id: str,
+    simulation: Dict[str, Any],
+    validation_log: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Full response body shared by /api/build and /api/ai-validate-and-build.
 
@@ -1611,8 +1412,9 @@ def build_response(
             "status": simulation["status"],
             "summary": simulation["summary"],
             "machine": simulation["machine"],
+            "checks": simulation.get("checks", []),
         },
-        "stages": build_pipeline(resolved, job_id, simulation),
+        "stages": build_pipeline(resolved, job_id, simulation, validation_log),
     }
 
 
@@ -1643,34 +1445,111 @@ def get_catalog() -> JSONResponse:
 
 @app.post("/api/build", status_code=201)
 def build(req: BuildRequest) -> JSONResponse:
-    """Validate, compile, simulate in QEMU, store artifacts, return the job.
-
-    Response carries the four pipeline stages (validation -> compile -> QEMU
-    boot test -> ready to flash) plus the flat job fields the existing UI reads.
-    """
+    """Validate, compile, verify/simulate, store artifacts, return the job."""
     return _run_build(req)
 
 
 @app.post("/api/ai-validate-and-build", status_code=201)
-def ai_validate_and_build(req: BuildRequest) -> JSONResponse:
-    """Alias for /api/build under the name the AI pipeline UI uses.
+def ai_validate_and_build(req: AiBuildRequest, request: Request) -> JSONResponse:
+    """Validate pins, partition limits, C++ syntax & AI rules, then compile & verify.
 
-    Identical contract: the same validation, the same compile, the same QEMU
-    boot test, and the same four-stage `stages` array. Kept as a distinct route
-    so the console's stage-1 ("AI Rule Validation") wiring has a matching
-    endpoint without changing the behaviour of the older /api/build callers.
+    Reads optional AI provider credentials (`provider`, `base_url`, `api_key`,
+    `model` or `X-AI-*` headers) from request headers, applies SSRF protections,
+    runs deterministic + optional AI pre-flight checks before compiling, then
+    runs PlatformIO compile + `pio check` + `esptool image-info`/partition check
+    + QEMU boot test.
     """
-    return _run_build(req)
+    try:
+        creds = ai_validator.extract_ai_credentials(request.headers)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={"error": str(exc)}) from exc
+
+    try:
+        catalog = load_catalog()
+    except CatalogError as exc:
+        logger.error("catalog unusable: %s", exc)
+        raise HTTPException(
+            status_code=503, detail="feature catalog unavailable"
+        ) from exc
+
+    resolved = resolve_request(req, catalog, allow_unbuildable=True)
+    platformio_ini = render_platformio_ini(resolved, catalog)
+    user_config_source = render_user_config(resolved)
+
+    rule_errors, validation_log = ai_validator.run_deterministic_rules(
+        board=resolved.board,
+        feature_ids=resolved.feature_ids,
+        partition=resolved.partition,
+        merged_config=resolved.merged_config,
+        catalog=catalog,
+        user_config_source=user_config_source,
+    )
+    if rule_errors:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": "AI rule validation failed",
+                "issues": rule_errors,
+                "validation_log": validation_log,
+            },
+        )
+
+    if creds is not None:
+        try:
+            verdict = ai_validator.call_ai_reviewer(
+                creds=creds,
+                board=resolved.board,
+                feature_ids=resolved.feature_ids,
+                partition=resolved.partition,
+                merged_config=resolved.merged_config,
+                user_config_source=user_config_source,
+                platformio_ini=platformio_ini,
+                custom_rule_prompt=req.custom_rule_prompt,
+            )
+        except ValueError as exc:
+            logger.warning("AI validation error for %s: %s", creds.provider, exc)
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "error": f"AI provider validation failed: {exc}",
+                    "validation_log": validation_log,
+                },
+            ) from exc
+
+        validation_log.append(
+            f"AI reviewer ({creds.provider}/{creds.model}): {verdict['summary']}"
+        )
+        if not verdict["approved"]:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "error": f"AI rule check rejected build: {verdict['summary']}",
+                    "issues": verdict["issues"] or [verdict["summary"]],
+                    "validation_log": validation_log,
+                },
+            )
+    else:
+        note = "AI provider headers omitted; deterministic pin, partition, and C++ checks passed"
+        if req.custom_rule_prompt:
+            note += " (custom_rule_prompt requires AI headers for LLM evaluation)"
+        validation_log.append(note)
+
+    if resolved.board.get("buildable", True) is False:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": "board is not buildable on this host",
+                "board_id": resolved.board["board_id"],
+                "notes": resolved.board.get("notes", ""),
+                "validation_log": validation_log,
+            },
+        )
+
+    return _compile_and_respond(resolved, catalog, validation_log=validation_log)
 
 
 def _run_build(req: BuildRequest) -> JSONResponse:
-    """Shared implementation for both build endpoints.
-
-    400 is returned for a request the catalog rejects (nothing is compiled) or
-    for an image that compiles but panics in QEMU; 504 if the compiler runs too
-    long; 500 for a host misconfiguration. Only a bounded tail of compiler
-    output is echoed back, and no filesystem paths are disclosed.
-    """
+    """Shared implementation for /api/build."""
     try:
         catalog = load_catalog()
     except CatalogError as exc:
@@ -1680,7 +1559,32 @@ def _run_build(req: BuildRequest) -> JSONResponse:
         ) from exc
 
     resolved = resolve_request(req, catalog)
+    user_config_source = render_user_config(resolved)
+    rule_errors, validation_log = ai_validator.run_deterministic_rules(
+        board=resolved.board,
+        feature_ids=resolved.feature_ids,
+        partition=resolved.partition,
+        merged_config=resolved.merged_config,
+        catalog=catalog,
+        user_config_source=user_config_source,
+    )
+    if rule_errors:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": "pre-compile validation failed",
+                "issues": rule_errors,
+                "validation_log": validation_log,
+            },
+        )
+    return _compile_and_respond(resolved, catalog, validation_log=validation_log)
 
+
+def _compile_and_respond(
+    resolved: ResolvedBuild,
+    catalog: Dict[str, Any],
+    validation_log: Optional[List[str]] = None,
+) -> JSONResponse:
     try:
         job_id, simulation = compile_firmware(resolved, catalog)
     except BuildFailure as exc:
@@ -1700,7 +1604,7 @@ def _run_build(req: BuildRequest) -> JSONResponse:
     )
     return JSONResponse(
         status_code=201,
-        content=build_response(resolved, job_id, simulation),
+        content=build_response(resolved, job_id, simulation, validation_log=validation_log),
     )
 
 
