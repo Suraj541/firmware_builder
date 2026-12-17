@@ -501,7 +501,7 @@
     {
       "id": "wifi",
       "name": "Wi-Fi Station Manager",
-      "category": "connectivity",
+      "category": "Connectivity",
       "flag": "FEATURE_WIFI",
       "module": "modules/wifi_mod.h",
       "requires": [],
@@ -517,7 +517,7 @@
     {
       "id": "ble_beacon",
       "name": "BLE Beacon",
-      "category": "connectivity",
+      "category": "Connectivity",
       "flag": "FEATURE_BLE_BEACON",
       "module": "modules/ble_beacon_mod.h",
       "requires": [],
@@ -534,7 +534,7 @@
     {
       "id": "esp_now",
       "name": "ESP-NOW Peer Link",
-      "category": "connectivity",
+      "category": "Connectivity",
       "flag": "FEATURE_ESP_NOW",
       "module": "modules/esp_now_mod.h",
       "requires": [],
@@ -551,7 +551,7 @@
     {
       "id": "captive_portal",
       "name": "Captive Portal",
-      "category": "connectivity",
+      "category": "Connectivity",
       "flag": "FEATURE_CAPTIVE_PORTAL",
       "module": "modules/captive_portal_mod.h",
       "requires": [
@@ -570,7 +570,7 @@
     {
       "id": "mqtt",
       "name": "MQTT Telemetry Client",
-      "category": "telemetry",
+      "category": "Connectivity",
       "flag": "FEATURE_MQTT",
       "module": "modules/mqtt_mod.h",
       "requires": [
@@ -593,7 +593,7 @@
     {
       "id": "http_webhook",
       "name": "HTTP Webhook",
-      "category": "telemetry",
+      "category": "Connectivity",
       "flag": "FEATURE_HTTP_WEBHOOK",
       "module": "modules/http_webhook_mod.h",
       "requires": [
@@ -613,7 +613,7 @@
     {
       "id": "websocket",
       "name": "WebSocket Client",
-      "category": "telemetry",
+      "category": "Connectivity",
       "flag": "FEATURE_WEBSOCKET",
       "module": "modules/websocket_mod.h",
       "requires": [
@@ -635,7 +635,7 @@
     {
       "id": "dht22",
       "name": "DHT22 Temp & Humidity",
-      "category": "sensors",
+      "category": "Sensors",
       "flag": "FEATURE_DHT22",
       "module": "modules/dht22_mod.h",
       "requires": [],
@@ -653,7 +653,7 @@
     {
       "id": "bme280",
       "name": "BME280 Temp / Humidity / Pressure",
-      "category": "sensors",
+      "category": "Sensors",
       "flag": "FEATURE_BME280",
       "module": "modules/bme280_mod.h",
       "requires": [],
@@ -674,7 +674,7 @@
     {
       "id": "mpu6050",
       "name": "MPU6050 6-Axis IMU",
-      "category": "sensors",
+      "category": "Sensors",
       "flag": "FEATURE_MPU6050",
       "module": "modules/mpu6050_mod.h",
       "requires": [],
@@ -694,7 +694,7 @@
     {
       "id": "ultrasonic",
       "name": "HC-SR04 Ultrasonic Ranger",
-      "category": "sensors",
+      "category": "Sensors",
       "flag": "FEATURE_ULTRASONIC",
       "module": "modules/ultrasonic_mod.h",
       "requires": [],
@@ -713,7 +713,7 @@
     {
       "id": "relay",
       "name": "Relay Output Switch",
-      "category": "actuators_ui",
+      "category": "Actuators",
       "flag": "FEATURE_RELAY",
       "module": "modules/relay_mod.h",
       "requires": [],
@@ -731,7 +731,7 @@
     {
       "id": "servo",
       "name": "Servo Actuator",
-      "category": "actuators_ui",
+      "category": "Actuators",
       "flag": "FEATURE_SERVO",
       "module": "modules/servo_mod.h",
       "requires": [],
@@ -753,7 +753,7 @@
     {
       "id": "neopixel",
       "name": "NeoPixel RGB Strip",
-      "category": "actuators_ui",
+      "category": "Actuators",
       "flag": "FEATURE_NEOPIXEL",
       "module": "modules/neopixel_mod.h",
       "requires": [],
@@ -773,7 +773,7 @@
     {
       "id": "oled",
       "name": "SSD1306 128x64 OLED",
-      "category": "actuators_ui",
+      "category": "Displays & UI",
       "flag": "FEATURE_OLED",
       "module": "modules/oled_mod.h",
       "requires": [],
@@ -796,7 +796,7 @@
     {
       "id": "tft",
       "name": "TFT SPI Display (ST7735/ST7789)",
-      "category": "actuators_ui",
+      "category": "Displays & UI",
       "flag": "FEATURE_TFT",
       "module": "modules/tft_mod.h",
       "requires": [],
@@ -822,7 +822,7 @@
     {
       "id": "ota",
       "name": "ArduinoOTA Updates",
-      "category": "system",
+      "category": "System",
       "flag": "FEATURE_OTA",
       "module": "modules/ota_mod.h",
       "requires": [
@@ -844,7 +844,7 @@
     {
       "id": "deep_sleep",
       "name": "Deep Sleep Scheduler",
-      "category": "system",
+      "category": "System",
       "flag": "FEATURE_DEEP_SLEEP",
       "module": "modules/deep_sleep_mod.h",
       "requires": [],
@@ -861,7 +861,7 @@
     {
       "id": "sd_logger",
       "name": "SD Card Logger",
-      "category": "system",
+      "category": "System",
       "flag": "FEATURE_SD_LOGGER",
       "module": "modules/sd_logger_mod.h",
       "requires": [],

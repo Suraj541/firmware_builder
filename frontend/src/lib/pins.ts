@@ -5,6 +5,13 @@ export const PIN_FIELDS: Record<string, readonly string[]> = {
   dht22: ["dht_pin"],
   relay: ["relay_pin"],
   oled: ["oled_sda", "oled_scl"],
+  bme280: ["bme_sda", "bme_scl"],
+  mpu6050: ["mpu_sda", "mpu_scl"],
+  ultrasonic: ["ultrasonic_trig_pin", "ultrasonic_echo_pin"],
+  servo: ["servo_pin"],
+  neopixel: ["neopixel_pin"],
+  tft: ["tft_cs_pin", "tft_dc_pin", "tft_rst_pin", "tft_sck_pin", "tft_mosi_pin", "tft_bl_pin"],
+  sd_logger: ["sd_cs_pin", "sd_sck_pin", "sd_miso_pin", "sd_mosi_pin"],
 };
 
 export const ALL_PIN_KEYS: ReadonlySet<string> = new Set(
