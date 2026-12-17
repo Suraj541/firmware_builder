@@ -124,44 +124,86 @@ def test_pin_conflict_and_input_only_rules():
 def test_partition_limits_and_cpp_syntax_checks():
     catalog = compiler.load_catalog()
     all_features = [f["id"] for f in catalog["features"]]
-    req = compiler.BuildRequest(
+    shared_config = {
+        "wifi_ssid": "LabNet",
+        "wifi_pass": "supersecret",
+        "mqtt_broker": "192.168.1.10",
+        "mqtt_topic": "lab/esp32/telemetry",
+        "webhook_url": "https://example.com/hook",
+        "ws_host": "192.168.1.10",
+        "dht_pin": 4,
+        "ultrasonic_trig_pin": 5,
+        "ultrasonic_echo_pin": 34,
+        "relay_pin": 26,
+        "servo_pin": 13,
+        "neopixel_pin": 14,
+        "tft_cs_pin": 17,
+        "tft_dc_pin": 16,
+        "ota_hostname": "esp32-lab",
+        "ota_password": "otasecret",
+        "sd_cs_pin": 27,
+    }
+
+    # 1) All non-OTA catalog features combined fit under huge_app.csv (3 MiB single slot).
+    non_ota = [fid for fid in all_features if fid != "ota"]
+    non_ota_cfg = {k: v for k, v in shared_config.items() if not k.startswith("ota_")}
+    req_huge = compiler.BuildRequest(
         board_id="esp32dev",
-        features=all_features,
+        features=non_ota,
+        config=non_ota_cfg,
+    )
+    resolved_huge = compiler.resolve_request(req_huge, catalog)
+    assert resolved_huge.partition["file"] == "huge_app.csv"
+    errs_huge, logs_huge = ai_validator.run_deterministic_rules(
+        resolved_huge.board,
+        resolved_huge.feature_ids,
+        resolved_huge.partition,
+        resolved_huge.merged_config,
+        catalog,
+        compiler.render_user_config(resolved_huge),
+    )
+    assert errs_huge == [], errs_huge
+    assert any("C++ syntax check passed" in ln or "C++ preprocessor" in ln for ln in logs_huge)
+
+    # 2) Smart Home Relay + Web Portal + OTA fits min_spiffs.csv (1.96 MB per OTA slot).
+    req_ota = compiler.BuildRequest(
+        board_id="esp32dev",
+        features=["wifi", "relay", "web_portal", "ota", "mqtt"],
         config={
             "wifi_ssid": "LabNet",
             "wifi_pass": "supersecret",
-            "mqtt_broker": "192.168.1.10",
-            "mqtt_topic": "lab/esp32/telemetry",
-            "webhook_url": "https://example.com/hook",
-            "ws_host": "192.168.1.10",
-            "dht_pin": 4,
-            "ultrasonic_trig_pin": 5,
-            "ultrasonic_echo_pin": 34,
             "relay_pin": 26,
-            "servo_pin": 13,
-            "neopixel_pin": 14,
-            "tft_cs_pin": 17,
-            "tft_dc_pin": 16,
             "ota_hostname": "esp32-lab",
             "ota_password": "otasecret",
-            "sd_cs_pin": 27,
+            "mqtt_broker": "192.168.1.10",
+            "mqtt_topic": "lab/esp32/telemetry",
         },
     )
-    resolved = compiler.resolve_request(req, catalog)
-    assert resolved.partition["file"] == "min_spiffs.csv"
-    user_cfg = compiler.render_user_config(resolved)
-    errs, logs = ai_validator.run_deterministic_rules(
-        resolved.board,
-        resolved.feature_ids,
-        resolved.partition,
-        resolved.merged_config,
+    resolved_ota = compiler.resolve_request(req_ota, catalog)
+    assert resolved_ota.partition["file"] == "min_spiffs.csv"
+    errs_ota, _ = ai_validator.run_deterministic_rules(
+        resolved_ota.board,
+        resolved_ota.feature_ids,
+        resolved_ota.partition,
+        resolved_ota.merged_config,
         catalog,
-        user_cfg,
+        compiler.render_user_config(resolved_ota),
     )
-    assert errs == [], errs
-    assert any("C++ syntax check passed" in ln or "C++ preprocessor" in ln for ln in logs)
+    assert errs_ota == [], errs_ota
 
-    # Bad C++ syntax fails check_cpp_syntax
+    # 3) Overloading dual-slot min_spiffs.csv with all heavy modules is flagged pre-compile.
+    req_over = compiler.BuildRequest(
+        board_id="esp32dev",
+        features=all_features,
+        config=shared_config,
+    )
+    resolved_over = compiler.resolve_request(req_over, catalog)
+    over_errs, _ = ai_validator.check_partition_limits(
+        resolved_over.board, resolved_over.feature_ids, resolved_over.partition
+    )
+    assert any("min_spiffs.csv" in e for e in over_errs)
+
+    # 4) Bad C++ syntax fails check_cpp_syntax.
     bad_errs, _ = ai_validator.check_cpp_syntax([], catalog, "#ifdef UNCLOSED\n")
     assert bad_errs
 
@@ -496,3 +538,181 @@ def test_call_ai_reviewer_over_http_and_blocks_redirects():
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_m5_and_iot_boards_and_presets_catalog():
+    catalog = compiler.load_catalog()
+    expected_boards = (
+        "m5stack-stickc-plus2",
+        "m5stack-cardputer",
+        "m5stack-core2",
+        "lilygo-t-display-s3",
+        "seeed_xiao_esp32s3",
+    )
+    for bid in expected_boards:
+        assert bid in catalog["boards"], f"missing board {bid}"
+        board = catalog["boards"][bid]
+        assert board["buildable"] is True
+        assert "built_in_pins" in board
+        assert board["safe_gpio"]
+
+    presets = {p["name"]: p for p in catalog.get("presets", [])}
+    for pname in (
+        "M5StickC IR + Wi-Fi Multi-Tool",
+        "Smart Home Relay + Web Portal + OTA",
+        "ESP-NOW / LoRa Mesh Sensor Node",
+        "BLE + Wi-Fi Diagnostic Scanner",
+    ):
+        assert pname in presets, f"missing preset {pname}"
+
+    # Verify presets resolve cleanly with required credentials where Wi-Fi/OTA applies
+    for preset in catalog["presets"]:
+        cfg = dict(preset.get("default_config", {}))
+        fids = list(preset["features"])
+        if "wifi" in fids:
+            cfg.setdefault("wifi_ssid", "LabNet")
+            cfg.setdefault("wifi_pass", "secretpass1")
+        if "ota" in fids:
+            cfg.setdefault("ota_hostname", "esp-ota-node")
+            cfg.setdefault("ota_password", "otasecret1")
+        req = compiler.BuildRequest(
+            board_id=preset["board_id"],
+            features=fids,
+            config=cfg,
+        )
+        resolved = compiler.resolve_request(req, catalog)
+        ini = compiler.render_platformio_ini(resolved, catalog)
+        uc = compiler.render_user_config(resolved)
+        errs, _ = ai_validator.check_cpp_syntax(resolved.feature_ids, catalog, uc)
+        assert not errs, f"syntax check failed for preset {preset['name']}: {errs}"
+        assert f"board = {preset['board_id']}" in ini
+
+
+def test_new_features_rules_defaults_and_secret_redaction():
+    catalog = compiler.load_catalog()
+
+    # M5StickC Plus2 + ir_remote auto-defaults IR_TX_PIN to built-in GPIO19
+    req_ir = compiler.BuildRequest(
+        board_id="m5stack-stickc-plus2",
+        features=["m5_unified", "ir_remote"],
+        config={},
+    )
+    res_ir = compiler.resolve_request(req_ir, catalog)
+    uc_ir = compiler.render_user_config(res_ir)
+    assert "#define IR_TX_PIN 19" in uc_ir
+    ini_ir = compiler.render_platformio_ini(res_ir, catalog)
+    assert "m5stack/M5Unified" in ini_ir
+    assert "crankyoldgit/IRremoteESP8266" in ini_ir
+
+    # LoRa (SX1276 + SX1262) & ESP-NOW Mesh & Web Portal
+    req_mesh = compiler.BuildRequest(
+        board_id="seeed_xiao_esp32s3",
+        features=["espnow_mesh", "lora_radio", "web_portal", "net_scanner"],
+        config={
+            "lora_chip": "sx1276",
+            "lora_freq_mhz": 868.1,
+            "lora_cs_pin": 44,
+            "lora_dio1_pin": 4,
+            "lora_rst_pin": 2,
+            "web_portal_ap_ssid": "MeshPortal",
+            "web_portal_ap_pass": "portalSecret99",
+        },
+    )
+    res_mesh = compiler.resolve_request(req_mesh, catalog)
+    uc_mesh = compiler.render_user_config(res_mesh)
+    assert "#define LORA_CHIP_SX1276 1" in uc_mesh
+    assert "#define LORA_FREQ_MHZ 868.100f" in uc_mesh
+    ini_mesh = compiler.render_platformio_ini(res_mesh, catalog)
+    assert "jgromes/RadioLib" in ini_mesh
+    assert "esp32async/ESPAsyncWebServer" in ini_mesh
+
+    redacted = ai_validator._redact_config_dict(res_mesh.merged_config)
+    assert redacted["web_portal_ap_pass"] == "<REDACTED>"
+    assert "portalSecret99" not in ai_validator._redact_user_config(uc_mesh)
+
+    # Check partition limits pass for both presets
+    perr1, _ = ai_validator.check_partition_limits(
+        res_ir.board,
+        ["m5_unified", "ir_remote", "wifi", "net_scanner"],
+        compiler.resolve_partition(["m5_unified", "ir_remote", "wifi", "net_scanner"], catalog),
+    )
+    assert not perr1
+    perr2, _ = ai_validator.check_partition_limits(
+        catalog["boards"]["esp32dev"],
+        ["relay", "web_portal", "ota", "wifi"],
+        compiler.resolve_partition(["relay", "web_portal", "ota", "wifi"], catalog),
+    )
+    assert not perr2
+
+
+def test_full_image_and_source_zip_endpoints(tmp_path, monkeypatch):
+    import io
+    import zipfile
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(compiler, "OUTPUT_DIR", tmp_path)
+    job_id = "abcdef0123456789abcdef0123456789"
+    (tmp_path / f"{job_id}.bin").write_bytes(b"APP_BIN")
+    (tmp_path / f"{job_id}.full.bin").write_bytes(b"\xff" * 4096)
+
+    zip_path = tmp_path / f"{job_id}.zip"
+    proj_fake = tmp_path / "proj"
+    (proj_fake / "src" / "modules").mkdir(parents=True)
+    (proj_fake / "platformio.ini").write_text("[env:m5stack-stickc-plus2]\n", encoding="utf-8")
+    (proj_fake / "src" / "main.cpp").write_text("// main\n", encoding="utf-8")
+    (proj_fake / "src" / "user_config.h").write_text("#define IR_TX_PIN 19\n", encoding="utf-8")
+    (proj_fake / "src" / "modules" / "device_state.h").write_text("#pragma once\n", encoding="utf-8")
+    (proj_fake / "src" / "modules" / "ir_remote_mod.h").write_text("// selected\n", encoding="utf-8")
+    (proj_fake / "src" / "modules" / "relay_mod.h").write_text("// unselected\n", encoding="utf-8")
+
+    catalog = compiler.load_catalog()
+    written = compiler._create_source_zip(proj_fake, ["ir_remote"], catalog, zip_path)
+    assert set(written) == {
+        "platformio.ini",
+        "src/main.cpp",
+        "src/user_config.h",
+        "src/modules/device_state.h",
+        "src/modules/ir_remote_mod.h",
+    }
+    assert "src/modules/relay_mod.h" not in written
+
+    client = TestClient(compiler.app)
+    r_bin = client.get(f"/api/bin/{job_id}.bin")
+    assert r_bin.status_code == 200
+    assert r_bin.content == b"APP_BIN"
+
+    r_full = client.get(f"/api/full-image/{job_id}.bin")
+    assert r_full.status_code == 200
+    assert len(r_full.content) == 4096
+
+    r_zip = client.get(f"/api/source-zip/{job_id}.zip")
+    assert r_zip.status_code == 200
+    assert r_zip.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(r_zip.content), "r") as zf:
+        assert set(zf.namelist()) == {
+            "platformio.ini",
+            "src/main.cpp",
+            "src/user_config.h",
+            "src/modules/device_state.h",
+            "src/modules/ir_remote_mod.h",
+        }
+
+    # Traversal and invalid job id must be rejected with 404
+    assert client.get("/api/full-image/not-hex.bin").status_code == 404
+    assert client.get("/api/source-zip/..%2F..%2Fsecret.zip").status_code == 404
+
+
+def test_cdc_on_boot_qemu_judgement():
+    clean_rom = (
+        "ESP-ROM:esp32s3-20210327\n"
+        "rst:0x1 (POWERON),boot:0x4 (SPI_FLASH_BOOT)\n"
+        "entry 0x403c889c\n"
+    )
+    res_ok = sim_verify._judge_boot(clean_rom, "ESP32-S3", cdc_on_boot=True)
+    assert res_ok.status == "skipped"
+    assert "USB-CDC" in res_ok.summary
+
+    loop_rom = clean_rom + "\nrst:0xc (SW_CPU_RESET),boot:0x4 (SPI_FLASH_BOOT)\n"
+    res_fail = sim_verify._judge_boot(loop_rom, "ESP32-S3", cdc_on_boot=True)
+    assert res_fail.status == "failed"
+
