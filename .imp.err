@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "C:\Users\suraj\Desktop\firmware\.check_import.py", line 3, in <module>
+    import compiler
+  File "C:\Users\suraj\Desktop\firmware\backend\compiler.py", line 100
+    class CatalogError(RuntimeError):
+    ^^^^^
+SyntaxError: invalid syntax
