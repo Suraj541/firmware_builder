@@ -87,8 +87,24 @@ MAX_CONFIG_FIELDS = 24
 
 # esp-web-tools flash offsets. The ESP32 application image starts after the
 # bootloader (0x1000) and partition table (0x8000); the ESP8266 image is
-# flashed at 0x0.
-FLASH_OFFSETS = {"ESP32": 0x10000, "ESP8266": 0x0}
+# flashed at 0x0. Every ESP32 family (S2/S3/C3/C5/C6) shares the ESP32 layout,
+# so the offsets are keyed by chip family and the *shape* is decided by
+# ESP32_FAMILIES below.
+FLASH_OFFSETS = {
+    "ESP32": 0x10000,
+    "ESP32-S2": 0x10000,
+    "ESP32-S3": 0x10000,
+    "ESP32-C2": 0x10000,
+    "ESP32-C3": 0x10000,
+    "ESP32-C5": 0x10000,
+    "ESP32-C6": 0x10000,
+    "ESP8266": 0x0,
+}
+
+# Families that boot through a second-stage bootloader plus a partition table
+# and therefore need bootloader.bin / partitions.bin / boot_app0.bin flashed
+# alongside the app. ESP8266 has a single combined image.
+ESP32_FAMILIES = frozenset(name for name in FLASH_OFFSETS if name.startswith("ESP32"))
 
 # A blank ESP32 needs the bootloader and partition table as well as the app.
 # boot_app0.bin seeds otadata so an OTA-capable layout boots app0; it ships
@@ -722,8 +738,9 @@ def render_platformio_ini(resolved: ResolvedBuild, catalog: Dict[str, Any]) -> s
 
     # Partition tables are an ESP32-only concept. ESP8266 uses a fixed flash
     # layout driven by the linker script, so emitting board_build.partitions for
-    # it is at best ignored and at worst a hard build error.
-    if board["chip_family"] == "ESP32":
+    # it is at best ignored and at worst a hard build error. Every ESP32 family
+    # (S2/S3/C2/C3/C5/C6) uses the same partition-table mechanism.
+    if board["chip_family"] in ESP32_FAMILIES:
         lines.append(f"board_build.partitions = {resolved.partition['file']}")
 
     if libs:
@@ -1070,7 +1087,7 @@ def get_manifest(job_id: str, request: Request) -> JSONResponse:
     # ahead of the app.
     app_part = (artifacts["app"], FLASH_OFFSETS[chip_family])
     layout = [app_part]
-    if chip_family == "ESP32" and all(
+    if chip_family in ESP32_FAMILIES and all(
         name in artifacts for name, _file, _offset in BOOT_PARTS
     ) and BOOT_APP0[0] in artifacts:
         layout = [(artifacts[name], offset) for name, _file, offset in BOOT_PARTS]
