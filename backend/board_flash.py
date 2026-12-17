@@ -117,10 +117,10 @@ def flash_layout(
     parts = artifacts.get("partitions")
     boot_app0 = artifacts.get("boot_app0")
 
-    if boot and parts and boot_app0:
+    if boot and parts and (not needs_boot_app0(chip_family, ota_capable) or boot_app0):
         layout.append((boot, bootloader_offset(chip_family) or 0))
         layout.append((parts, PARTITIONS_OFFSET))
-        if needs_boot_app0(chip_family, ota_capable):
+        if needs_boot_app0(chip_family, ota_capable) and boot_app0:
             layout.append((boot_app0, BOOT_APP0_OFFSET))
         layout.append((app, APP_OFFSET))
         return layout
