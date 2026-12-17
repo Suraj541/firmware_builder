@@ -23,3 +23,7 @@
  GET / 200 in 56ms (next.js: 1.7ms, application-code: 54ms)
  GET / 200 in 42ms (next.js: 1.3ms, application-code: 40ms)
  GET / 200 in 63ms (next.js: 5ms, application-code: 58ms)
+✓ Compiled in 78ms
+ GET / 200 in 65ms (next.js: 1.2ms, application-code: 64ms)
+✓ Compiled in 39ms
+✓ Compiled in 40ms
