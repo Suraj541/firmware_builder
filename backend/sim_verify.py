@@ -65,7 +65,7 @@ BOOT_SETUP_DONE = "=== setup complete ==="
 
 STATIC_TIMEOUT = 900        # first run may download cppcheck
 IMAGE_TIMEOUT = 120
-BOOT_TIMEOUT = int(os.environ.get("QEMU_BOOT_SECONDS", "15"))  # max seconds to wait for banner
+BOOT_TIMEOUT = int(os.environ.get("QEMU_BOOT_SECONDS", "4"))  # seconds of emulated runtime
 MAX_LOG_LINES = 60
 
 
@@ -126,6 +126,9 @@ def find_esptool() -> Optional[List[str]]:
     for candidate in sorted(packages.glob("tool-esptool/esptool*")):
         if candidate.suffix.lower() == ".exe" or candidate.is_file():
             return [str(candidate)]
+    legacy = packages / "tool-esptoolpy" / "esptool.py"
+    if legacy.is_file():
+        return [sys.executable, str(legacy)]
     return None
 
 
@@ -500,6 +503,128 @@ def assemble_flash_image(
     return bytes(image)
 
 
+def merge_flash_image_file(
+    project_dir: Path,
+    chip_family: str,
+    artifacts: Dict[str, str],
+    output_dir: Path,
+    ota_capable: bool = False,
+    flash_size: int = 4 * 1024 * 1024,
+) -> Tuple[Optional[Path], List[str]]:
+    """Create a 4 MB `qemu_flash.bin` inside `project_dir`.
+
+    Tries `esptool merge-bin --pad-to-size 4MB` first (supporting `esptool` 5.x
+    or `tool-esptool`) and falls back to `assemble_flash_image()` if `esptool`
+    is absent or lacks `merge-bin` (e.g. `tool-esptoolpy` 3.0).
+    """
+    import board_flash
+
+    out = project_dir / "qemu_flash.bin"
+    log: List[str] = []
+
+    if not board_flash.is_esp32(chip_family):
+        data = assemble_flash_image(chip_family, artifacts, output_dir, flash_size)
+        if data is None:
+            return None, ["missing app binary for flash image"]
+        out.write_bytes(data)
+        log.append(f"qemu_flash.bin = {len(data)} bytes")
+        return out, log
+
+    layout = board_flash.flash_layout(
+        chip_family, artifacts, ota_capable=ota_capable or ("boot_app0" in artifacts)
+    )
+    if not layout:
+        return None, ["missing boot artifacts for flash layout"]
+
+    segments: List[Tuple[int, Path]] = []
+    for filename, offset in layout:
+        src = output_dir / filename
+        if not src.is_file():
+            return None, [f"{filename} missing for flash merge"]
+        segments.append((offset, src))
+
+    esptool = find_esptool()
+    if esptool is not None:
+        argv = esptool + [
+            "--chip",
+            board_flash.CHIP_MCU.get(chip_family, "esp32"),
+            "merge-bin",
+            "-o",
+            str(out),
+            "--pad-to-size",
+            "4MB",
+        ]
+        for offset, path in segments:
+            argv += [f"0x{offset:x}", str(path)]
+        try:
+            proc = subprocess.run(
+                argv, capture_output=True, text=True, timeout=IMAGE_TIMEOUT, shell=False
+            )
+            if proc.returncode == 0 and out.is_file():
+                log.append(
+                    "esptool merge-bin "
+                    + " ".join(f"0x{o:x}:{p.name}" for o, p in segments)
+                )
+                log.append(f"qemu_flash.bin = {out.stat().st_size} bytes")
+                return out, log
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+    data = assemble_flash_image(chip_family, artifacts, output_dir, flash_size)
+    if data is None:
+        return None, ["could not assemble 4 MB flash image"]
+    out.write_bytes(data)
+    log.append(f"assembled 4 MB qemu_flash.bin ({len(data)} bytes)")
+    return out, log
+
+
+def boot_test_file(
+    chip_family: str, flash_path: Path, timeout: int = BOOT_TIMEOUT
+) -> CheckResult:
+    """Boot a 4 MB `qemu_flash.bin` file in QEMU and inspect serial UART output."""
+    spec = QEMU_MACHINES.get(chip_family)
+    if spec is None:
+        return CheckResult(
+            "Simulation boot test", "skipped",
+            f"QEMU has no machine for {chip_family}.", [],
+        )
+    qemu = find_qemu(chip_family)
+    if qemu is None:
+        return CheckResult(
+            "Simulation boot test", "skipped",
+            f"{spec[0]} not installed (bundle it under tools/qemu or add it to PATH).", [],
+        )
+
+    argv = [
+        str(qemu),
+        "-nographic",
+        "-machine", spec[1],
+        "-drive", f"file={flash_path},if=mtd,format=raw",
+    ]
+    try:
+        proc = subprocess.Popen(
+            argv,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            text=False,
+            shell=False,
+        )
+    except OSError as exc:
+        return CheckResult(
+            "Simulation boot test", "skipped", f"could not start QEMU: {exc}", []
+        )
+    try:
+        return _watch_boot(proc, chip_family, timeout)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:  # pragma: no cover
+            pass
+
+
 def boot_test(chip_family: str, flash_image: bytes, timeout: int = BOOT_TIMEOUT) -> CheckResult:
     """Boot the flash image in QEMU and look for the firmware's boot banner.
 
@@ -514,8 +639,7 @@ def boot_test(chip_family: str, flash_image: bytes, timeout: int = BOOT_TIMEOUT)
             "Simulation boot test", "skipped",
             f"QEMU has no machine for {chip_family}.", [],
         )
-    qemu = find_qemu(chip_family)
-    if qemu is None:
+    if find_qemu(chip_family) is None:
         return CheckResult(
             "Simulation boot test", "skipped",
             f"{spec[0]} not installed (bundle it under tools/qemu or add it to PATH).", [],
@@ -524,35 +648,7 @@ def boot_test(chip_family: str, flash_image: bytes, timeout: int = BOOT_TIMEOUT)
     with tempfile.TemporaryDirectory(prefix="esp_qemu_") as tmp:
         flash_path = Path(tmp) / "flash.bin"
         flash_path.write_bytes(flash_image)
-
-        argv = [
-            str(qemu),
-            "-nographic",
-            "-machine", spec[1],
-            "-drive", f"file={flash_path},if=mtd,format=raw",
-        ]
-        try:
-            proc = subprocess.Popen(
-                argv,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                stdin=subprocess.DEVNULL,
-                text=False,
-                shell=False,
-            )
-        except OSError as exc:
-            return CheckResult(
-                "Simulation boot test", "skipped", f"could not start QEMU: {exc}", []
-            )
-        try:
-            return _watch_boot(proc, chip_family, timeout)
-        finally:
-            if proc.poll() is None:
-                proc.kill()
-            try:
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:  # pragma: no cover
-                pass
+        return boot_test_file(chip_family, flash_path, timeout=timeout)
 
 
 def _watch_boot(proc: "subprocess.Popen[bytes]", chip_family: str, timeout: int) -> CheckResult:
@@ -677,8 +773,6 @@ def verify_build(
     max_app_bytes: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Run every verification step and return a JSON-ready report."""
-    static = run_static_check(project_dir, env_name)
-
     app = artifacts.get("app")
     app_path = output_dir / app if app else None
     integrity = (
@@ -704,15 +798,29 @@ def verify_build(
     spec = QEMU_MACHINES.get(chip_family)
     machine = spec[1] if spec else None
     boot = CheckResult("Simulation boot test", "skipped", "not attempted.", [])
+    merge_log: List[str] = []
     if run_boot and integrity.status == "passed" and partitions.status == "passed":
-        image = assemble_flash_image(chip_family, artifacts, output_dir)
-        if image is None:
+        flash_path, merge_log = merge_flash_image_file(
+            project_dir=project_dir,
+            chip_family=chip_family,
+            artifacts=artifacts,
+            output_dir=output_dir,
+            ota_capable=ota_capable,
+        )
+        if flash_path is None:
             boot = CheckResult(
                 "Simulation boot test", "skipped",
-                "flash image could not be assembled (missing boot parts).", [],
+                "flash image could not be assembled (missing boot parts).",
+                merge_log,
             )
         else:
-            boot = boot_test(chip_family, image)
+            boot = boot_test_file(chip_family, flash_path)
+            if merge_log:
+                boot.log = merge_log + boot.log
+
+    # Run pio check after reading .pio/build artifacts so PlatformIO cannot
+    # clean or rewrite the build folder before image/partition checks run.
+    static = run_static_check(project_dir, env_name)
 
     checks = [static, integrity, partitions, boot]
     ok = all(c.status != "failed" for c in checks)
