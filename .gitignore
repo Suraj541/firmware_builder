@@ -3,3 +3,4 @@ node_modules/
 .pio/
 __pycache__/
 backend/compiled_bins/
+tools/
