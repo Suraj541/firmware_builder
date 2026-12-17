@@ -1,33 +1,103 @@
 @import "tailwindcss";
 
 /*
-  "Bench instrument" design language.
-  Graphite chassis, phosphor-green CRT accent, amber for caution, flare for
-  faults. Mono-forward typography reads like lab equipment silkscreen.
+  Stitch Design System Tokens (ESP Firmware Studio - dark-mode engineering studio)
+  Preserves legacy bench tokens for shared tests/utilities while adopting Stitch surfaces.
 */
 @theme {
-  --color-bench-950: #060908;
-  --color-bench-925: #090d0b;
-  --color-bench-900: #0c1210;
-  --color-bench-850: #101815;
-  --color-bench-800: #151f1a;
-  --color-bench-700: #1e2b24;
-  --color-bench-600: #2b3d33;
-  --color-bench-500: #3d5447;
+  --color-safe: #4ADE80;
+  --color-on-safe: #052E16;
+  --color-safe-container: #14532D;
+  --color-on-safe-container: #BBF7D0;
 
-  --color-phosphor: #5ef08d;
-  --color-phosphor-soft: #35a862;
-  --color-amber: #ffb347;
-  --color-flare: #ff5d5d;
+  --color-caution: #FBBF24;
+  --color-on-caution: #451A03;
+  --color-caution-container: #78350F;
+  --color-on-caution-container: #FEF3C7;
 
-  --color-ink: #e6f0ea;
-  --color-ink-dim: #8ba396;
-  --color-ink-faint: #5b7266;
+  --color-blocked: #F87171;
+  --color-on-blocked: #450A0A;
+  --color-blocked-container: #7F1D1D;
+  --color-on-blocked-container: #FECACA;
+
+  --color-dark-primary: #8DD1DF;
+  --color-dark-on-primary: #00363E;
+  --color-dark-primary-container: #367D8A;
+  --color-dark-on-primary-container: #FFFFFF;
+
+  --color-dark-secondary: #B1CBD1;
+  --color-dark-on-secondary: #133336;
+  --color-dark-secondary-container: #285F6B;
+  --color-dark-on-secondary-container: #FFFFFF;
+
+  --color-dark-tertiary: #FBB982;
+  --color-dark-on-tertiary: #4D2700;
+  --color-dark-tertiary-container: #9D6738;
+  --color-dark-on-tertiary-container: #FFF9F7;
+
+  --color-dark-error: #FFB4AB;
+  --color-dark-on-error: #690005;
+  --color-dark-error-container: #93000A;
+  --color-dark-on-error-container: #FFDAD6;
+
+  --color-dark-background: #091517;
+  --color-dark-on-background: #FFFFFF;
+  --color-dark-surface: #091517;
+  --color-dark-surface-dim: #050A0B;
+  --color-dark-surface-bright: #204A4F;
+
+  --color-dark-surface-container-lowest: #050A0B;
+  --color-dark-surface-container-low: #0D2022;
+  --color-dark-surface-container: #133336;
+  --color-dark-surface-container-high: #183C40;
+  --color-dark-surface-container-highest: #204A4F;
+
+  --color-dark-on-surface: #FFFFFF;
+  --color-dark-surface-variant: #285F6B;
+  --color-dark-on-surface-variant: #BBD2D7;
+  --color-dark-outline: #367D8A;
+  --color-dark-outline-variant: #285F6B;
+
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 12px;
+  --spacing-gutter-lg: 16px;
+  --spacing-gutter-xl: 24px;
+  --spacing-section: 32px;
+  --spacing-page-margin: 16px;
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  /* Compatibility tokens for shared lab components */
+  --color-bench-950: #050A0B;
+  --color-bench-925: #091517;
+  --color-bench-900: #0D2022;
+  --color-bench-850: #133336;
+  --color-bench-800: #183C40;
+  --color-bench-700: #204A4F;
+  --color-bench-600: #285F6B;
+  --color-bench-500: #367D8A;
+  --color-phosphor: #4ADE80;
+  --color-phosphor-soft: #14532D;
+  --color-amber: #FBBF24;
+  --color-flare: #F87171;
+  --color-ink: #FFFFFF;
+  --color-ink-dim: #BBD2D7;
+  --color-ink-faint: #8DD1DF;
 }
 
 @theme inline {
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-headline: var(--font-mulish), system-ui, sans-serif;
+  --font-body: var(--font-instrument-sans), system-ui, sans-serif;
+  --font-label: var(--font-instrument-sans), system-ui, sans-serif;
+  --font-mono: var(--font-spline-sans-mono), ui-monospace, monospace;
+  --font-sans: var(--font-instrument-sans), system-ui, sans-serif;
+  --ease-state-change: ease-out;
+  --ease-surface-enter: cubic-bezier(0.2, 0, 0, 1);
+  --ease-surface-exit: cubic-bezier(0.3, 0, 1, 1);
 }
 
 @layer base {
@@ -36,53 +106,31 @@
   }
 
   body {
-    font-family: var(--font-sans), system-ui, sans-serif;
-    background-color: var(--color-bench-950);
-    color: var(--color-ink);
-    /* Hairline measurement grid, like graticule lines on a scope face. */
-    background-image:
-      linear-gradient(to right, rgba(94, 240, 141, 0.032) 1px, transparent 1px),
-      linear-gradient(to bottom, rgba(94, 240, 141, 0.032) 1px, transparent 1px);
-    background-size: 44px 44px;
-    background-position: center top;
-  }
-
-  /* A single soft phosphor bloom behind the header. */
-  body::before {
-    content: "";
-    position: fixed;
-    inset: -20% 0 auto 0;
-    height: 60vh;
-    pointer-events: none;
-    z-index: 0;
-    background: radial-gradient(
-      60% 50% at 50% 0%,
-      rgba(94, 240, 141, 0.09),
-      transparent 70%
-    );
+    font-family: var(--font-body);
+    background-color: var(--color-dark-background);
+    color: var(--color-dark-on-background);
   }
 
   ::selection {
-    background: rgba(94, 240, 141, 0.28);
+    background: rgba(141, 209, 223, 0.28);
     color: #ffffff;
   }
 
   :focus-visible {
-    outline: 2px solid var(--color-phosphor);
+    outline: 2px solid var(--color-dark-primary);
     outline-offset: 2px;
   }
 
-  /* Thin instrument scrollbars. */
   * {
     scrollbar-width: thin;
-    scrollbar-color: var(--color-bench-600) transparent;
+    scrollbar-color: var(--color-dark-outline-variant) transparent;
   }
   *::-webkit-scrollbar {
     width: 8px;
     height: 8px;
   }
   *::-webkit-scrollbar-thumb {
-    background: var(--color-bench-600);
+    background: var(--color-dark-outline-variant);
     border-radius: 99px;
   }
   *::-webkit-scrollbar-track {
@@ -91,213 +139,123 @@
 }
 
 @layer utilities {
-  /* Silkscreen label: small, tracked-out, uppercase. */
-  .label-silk {
-    font-family: var(--font-mono), ui-monospace, monospace;
-    font-size: 0.625rem;
-    line-height: 1;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--color-ink-faint);
+  .material-symbols-outlined {
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    line-height: 1 !important;
+    box-sizing: content-box;
+    overflow: hidden;
+    white-space: nowrap;
+    direction: ltr;
+    vertical-align: middle;
+    font-family: "Material Symbols Outlined", sans-serif;
+    font-weight: normal;
+    font-style: normal;
+    letter-spacing: normal;
+    text-transform: none;
+    -webkit-font-smoothing: antialiased;
   }
 
-  .panel {
-    border: 1px solid var(--color-bench-700);
-    background:
-      linear-gradient(180deg, rgba(255, 255, 255, 0.018), transparent 40%),
-      var(--color-bench-900);
-    border-radius: 0.75rem;
+  .text-headline-lg {
+    font-size: 24px;
+    line-height: 30px;
+    letter-spacing: -0.3px;
+    font-weight: 700;
   }
-
-  /* Faint inner bevel, so panels read as inset hardware rather than cards. */
-  .panel-inset {
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.035),
-      0 1px 2px rgba(0, 0, 0, 0.5);
+  .text-headline-md {
+    font-size: 18px;
+    line-height: 24px;
+    letter-spacing: -0.2px;
+    font-weight: 700;
   }
-
-  .led {
-    box-shadow:
-      0 0 0 1px rgba(0, 0, 0, 0.6),
-      0 0 10px 1px currentColor;
-  }
-
-  /* Fade the console log's bottom edge instead of hard-clipping it. */
-  .console-fade {
-    mask-image: linear-gradient(to bottom, transparent, black 8px);
-  }
-
-  @keyframes stage-pulse {
-    0%,
-    100% {
-      opacity: 1;
-    }
-    50% {
-      opacity: 0.35;
-    }
-  }
-  .stage-pulse {
-    animation: stage-pulse 1.4s ease-in-out infinite;
-  }
-
-  @keyframes sweep {
-    from {
-      transform: translateX(-100%);
-    }
-    to {
-      transform: translateX(320%);
-    }
-  }
-  .sweep::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    width: 30%;
-    background: linear-gradient(
-      90deg,
-      transparent,
-      rgba(94, 240, 141, 0.55),
-      transparent
-    );
-    animation: sweep 1.25s ease-in-out infinite;
-  }
-
-  @keyframes rise {
-    from {
-      opacity: 0;
-
-/* ------------------------------------------------------------------ */
-/* Form + button primitives, shared by the drawer and the main page.   */
-/* ------------------------------------------------------------------ */
-@layer components {
-  .field {
-    width: 100%;
-    border-radius: 0.375rem;
-    border: 1px solid var(--color-bench-600);
-    background-color: var(--color-bench-850);
-    padding: 0.5rem 0.7rem;
-    font-size: 0.8125rem;
-    color: var(--color-ink);
-    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.4);
-    transition:
-      border-color 120ms ease,
-      box-shadow 120ms ease;
-  }
-  .field::placeholder {
-    color: var(--color-ink-faint);
-  }
-  .field:hover {
-    border-color: var(--color-bench-500);
-  }
-  .field:focus {
-    outline: none;
-    border-color: var(--color-phosphor-soft);
-    box-shadow:
-      inset 0 1px 2px rgba(0, 0, 0, 0.4),
-      0 0 0 2px rgba(94, 240, 141, 0.16);
-  }
-  .field[aria-invalid="true"] {
-    border-color: var(--color-flare);
-  }
-  .field[aria-invalid="true"]:focus {
-    box-shadow:
-      inset 0 1px 2px rgba(0, 0, 0, 0.4),
-      0 0 0 2px rgba(255, 93, 93, 0.18);
-  }
-  select.field {
-    appearance: none;
-    background-image: linear-gradient(45deg, transparent 50%, var(--color-ink-faint) 50%),
-      linear-gradient(135deg, var(--color-ink-faint) 50%, transparent 50%);
-    background-position:
-      calc(100% - 15px) 50%,
-      calc(100% - 10px) 50%;
-    background-size: 5px 5px, 5px 5px;
-    background-repeat: no-repeat;
-    padding-right: 1.75rem;
-  }
-
-  .btn-primary {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.4rem;
-    border-radius: 0.375rem;
-    background-color: var(--color-phosphor);
-    padding: 0.5rem 1rem;
-    font-size: 0.8125rem;
+  .text-headline-sm {
+    font-size: 15px;
+    line-height: 20px;
+    letter-spacing: -0.1px;
     font-weight: 600;
-    color: #05140b;
-    transition:
-      background-color 120ms ease,
-      transform 80ms ease;
   }
-  .btn-primary:hover:not(:disabled) {
-    background-color: #78f5a2;
+  .text-body-md {
+    font-size: 14px;
+    line-height: 20px;
+    letter-spacing: 0px;
+    font-weight: 400;
   }
-  .btn-primary:active:not(:disabled) {
-    transform: translateY(1px);
+  .text-body-sm {
+    font-size: 12px;
+    line-height: 17px;
+    letter-spacing: 0.1px;
+    font-weight: 400;
   }
-  .btn-primary:disabled {
-    cursor: not-allowed;
-    background-color: var(--color-bench-600);
-    color: var(--color-ink-faint);
+  .text-label-lg {
+    font-size: 13px;
+    line-height: 18px;
+    letter-spacing: 0.1px;
+    font-weight: 600;
   }
-
-  .btn-ghost {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.4rem;
-    border-radius: 0.375rem;
-    border: 1px solid var(--color-bench-600);
-    padding: 0.5rem 0.9rem;
-    font-size: 0.8125rem;
-    color: var(--color-ink-dim);
-    transition:
-      border-color 120ms ease,
-      color 120ms ease;
+  .text-label-sm {
+    font-size: 12px;
+    line-height: 14px;
+    letter-spacing: 0.3px;
+    font-weight: 600;
   }
-  .btn-ghost:hover:not(:disabled) {
-    border-color: var(--color-bench-500);
-    color: var(--color-ink);
+  .text-mono-md {
+    font-size: 13px;
+    line-height: 18px;
+    letter-spacing: 0px;
+    font-weight: 500;
   }
-  .btn-ghost:disabled {
-    cursor: not-allowed;
-    opacity: 0.5;
+  .text-mono-sm {
+    font-size: 12px;
+    line-height: 16px;
+    letter-spacing: 0px;
+    font-weight: 500;
   }
 
-  .btn-link {
-    font-size: 0.75rem;
-    color: var(--color-ink-faint);
-    text-decoration: underline;
-    text-underline-offset: 3px;
-    text-decoration-color: transparent;
-    transition: color 120ms ease, text-decoration-color 120ms ease;
+  .duration-state-change {
+    transition-duration: 120ms;
   }
-  .btn-link:hover {
-    color: var(--color-ink-dim);
-    text-decoration-color: currentColor;
+  .duration-surface-enter {
+    transition-duration: 220ms;
+  }
+  .duration-surface-exit {
+    transition-duration: 150ms;
+  }
+
+  .label-silk {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    line-height: 1;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
   }
 }
 
-      transform: translateY(6px);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
+@keyframes stitch-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
   }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.rise {
+  animation: stitch-rise 0.25s cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
   .rise {
-    animation: rise 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .stage-pulse,
-    .sweep::after,
-    .rise {
-      animation: none !important;
-    }
+    animation: none !important;
   }
 }
 
-
+esp-web-install-button {
+  --esp-tools-button-color: #8DD1DF;
+  --esp-tools-button-text-color: #00363E;
+  --esp-tools-button-border-radius: 6px;
+  display: inline-block;
+  width: 100%;
+}
