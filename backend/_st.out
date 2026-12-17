@@ -1,0 +1,112 @@
+=== 1. Catalog loads ===
+  PASS  catalog parses
+  PASS  boards present
+
+=== 2. Feature resolution ===
+  PASS  mqtt -> wifi
+  PASS  ota -> wifi
+  PASS  unknown feature rejected
+        rejected: HTTPException: 400: {'error': 'unknown feature(s)', 'invalid': ['../etc/passwd'], 'valid': ['dht22', 'mqtt', 'oled', 'ota', '
+
+=== 3. Partition selection ===
+  PASS  ota -> min_spiffs
+  PASS  no ota -> huge_app
+  PASS  empty -> default
+
+=== 4. C++ injection attempts (must all be rejected) ===
+  PASS  injection via wifi_ssid: 'x"; #include <evil>\n#define PWN 1 '
+        rejected: HTTPException: 400: {'error': 'invalid config values', 'fields': {'wifi_ssid': 'wifi_ssid: contains characters outside the al
+  PASS  injection via wifi_ssid: 'x" ; system("rm -rf /"); "'
+        rejected: HTTPException: 400: {'error': 'invalid config values', 'fields': {'wifi_ssid': 'wifi_ssid: contains characters outside the al
+  PASS  injection via wifi_ssid: 'a\n#define FEATURE_OTA'
+        rejected: HTTPException: 400: {'error': 'invalid config values', 'fields': {'wifi_ssid': 'wifi_ssid: contains characters outside the al
+  PASS  injection via wifi_ssid: 'a\\"; #define X 1'
+        rejected: HTTPException: 400: {'error': 'invalid config values', 'fields': {'wifi_ssid': 'wifi_ssid: contains characters outside the al
+  PASS  injection via wifi_pass: 'short'
+        rejected: HTTPException: 400: {'error': 'invalid config values', 'fields': {'wifi_pass': 'wifi_pass: contains characters outside the al
+  PASS  injection via wifi_pass: 'x"; #include <evil>\n//'
+        rejected: HTTPException: 400: {'error': 'invalid config values', 'fields': {'wifi_pass': 'wifi_pass: contains characters outside the al
+  PASS  injection via mqtt_broker: 'evil.com"; #include <x>'
+        rejected: HTTPException: 400: {'error': 'invalid config values', 'fields': {'mqtt_broker': 'not a valid hostname or IPv4 address'}}
+  PASS  injection via mqtt_broker: 'a b'
+        rejected: HTTPException: 400: {'error': 'invalid config values', 'fields': {'mqtt_broker': 'not a valid hostname or IPv4 address'}}
+  PASS  injection via mqtt_broker: '$(whoami)'
+        rejected: HTTPException: 400: {'error': 'invalid config values', 'fields': {'mqtt_broker': 'not a valid hostname or IPv4 address'}}
+  PASS  injection via mqtt_broker: '`id`'
+        rejected: HTTPException: 400: {'error': 'invalid config values', 'fields': {'mqtt_broker': 'not a valid hostname or IPv4 address'}}
+  PASS  injection via mqtt_broker: '1.2.3.999'
+        rejected: HTTPException: 400: {'error': 'invalid config values', 'fields': {'mqtt_broker': 'IPv4 octet out of range'}}
+  PASS  injection via mqtt_topic: 'a"; #define Y'
+        rejected: HTTPException: 400: {'error': 'invalid config values', 'fields': {'mqtt_topic': 'mqtt_topic: contains characters outside the 
+  PASS  injection via mqtt_topic: 'a b'
+        rejected: HTTPException: 400: {'error': 'invalid config values', 'fields': {'mqtt_topic': 'mqtt_topic: contains characters outside the 
+  PASS  injection via ota_hostname: 'a;b'
+        rejected: HTTPException: 400: {'error': 'invalid config values', 'fields': {'ota_hostname': 'ota_hostname: contains characters outside 
+  PASS  injection via ota_hostname: 'a"b'
+        rejected: HTTPException: 400: {'error': 'invalid config values', 'fields': {'ota_hostname': 'ota_hostname: contains characters outside 
+  PASS  injection via mqtt_client_id: 'a"b'
+        rejected: HTTPException: 400: {'error': 'invalid config values', 'fields': {'mqtt_client_id': 'mqtt_client_id: contains characters outs
+  PASS  injection via mqtt_port: '99999'
+        rejected: HTTPException: 400: {'error': 'invalid config values', 'fields': {'mqtt_port': 'mqtt_port: expected an integer'}}
+  PASS  injection via mqtt_port: '80; rm -rf /'
+        rejected: HTTPException: 400: {'error': 'invalid config values', 'fields': {'mqtt_port': 'mqtt_port: expected an integer'}}
+
+=== 5. GPIO validation ===
+  PASS  blocked strapping pin GPIO0 rejected
+        rejected: {"error": "invalid config values", "fields": {"dht_pin": "dht_pin: GPIO0 is a strapping pin and is blocked on this board
+  PASS  blocked strapping pin GPIO2 rejected
+        rejected: {"error": "invalid config values", "fields": {"dht_pin": "dht_pin: GPIO2 is a strapping pin and is blocked on this board
+  PASS  blocked strapping pin GPIO12 rejected
+        rejected: {"error": "invalid config values", "fields": {"dht_pin": "dht_pin: GPIO12 is a strapping pin and is blocked on this boar
+  PASS  blocked strapping pin GPIO15 rejected
+        rejected: {"error": "invalid config values", "fields": {"dht_pin": "dht_pin: GPIO15 is a strapping pin and is blocked on this boar
+  PASS  nonexistent pin GPIO99 rejected
+        rejected: {"error": "invalid config values", "fields": {"dht_pin": "dht_pin: GPIO99 is not available on this board"}}
+  PASS  bool pin rejected
+        rejected: {"error": "invalid config values", "fields": {"dht_pin": "dht_pin: GPIO pin must be an integer"}}
+  PASS  string pin rejected
+        rejected: {"error": "invalid config values", "fields": {"dht_pin": "dht_pin: GPIO pin must be an integer"}}
+  PASS  input-only GPIO34 rejected for relay_pin
+        rejected: {"error": "invalid config values", "fields": {"relay_pin": "relay_pin: GPIO34 is input-only and cannot drive an output"}
+  PASS  input-only GPIO35 rejected for relay_pin
+        rejected: {"error": "invalid config values", "fields": {"relay_pin": "relay_pin: GPIO35 is input-only and cannot drive an output"}
+  PASS  input-only GPIO34 allowed for dht_pin
+  PASS  pin conflict rejected
+
+=== 6. Path traversal on artifacts ===
+  PASS  traversal rejected: '../../etc/passwd'
+        rejected: HTTPException: 404: not found
+  PASS  traversal rejected: '..\\..\\windows\\win.ini'
+        rejected: HTTPException: 404: not found
+  PASS  traversal rejected: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+        rejected: HTTPException: 404: not found
+  PASS  traversal rejected: 'ABCABCABCABCABCABCABCABCABCABC'
+        rejected: HTTPException: 404: not found
+  PASS  traversal rejected: '000000000000000000000000000000'
+        rejected: HTTPException: 404: not found
+  PASS  traversal rejected: '000000000000000000000000000000'
+        rejected: HTTPException: 404: not found
+  PASS  traversal rejected: '%2e%2e%2f%2e%2e%2f%2e%2e%2f%2e'
+        rejected: HTTPException: 404: not found
+
+=== 7. Header rendering is canonical ===
+  PASS  ssid rendered as literal
+  PASS  no raw quote escape break
+  PASS  ini has -D FEATURE_WIFI
+  PASS  ini partition huge_app
+  PASS  ota forces min_spiffs
+
+=== 8. OLED I2C defaults injected ===
+  PASS  OLED_SDA default 21
+  PASS  OLED_SCL default 22
+
+=== 9. CORS is restricted ===
+  PASS  CORS middleware present
+  PASS  origin is localhost:3000
+
+=== 10. Flash offsets ===
+  PASS  ESP32 offset 0x10000
+  PASS  ESP8266 offset 0x0
+
+============================================================
+ALL CHECKS PASSED
