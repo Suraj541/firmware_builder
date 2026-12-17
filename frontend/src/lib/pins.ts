@@ -159,6 +159,59 @@ export function reconcilePins(
       preferred === undefined ? boardPins(board) : [preferred, ...boardPins(board)];
     const pick = candidates.find(
       (pin) => pinBlockReason(board, feature, pin) === null && !taken.has(pin),
+/**
+ * Honour the user's explicit pin choices even when they collide, so a conflict
+ * is surfaced as a live alert instead of being silently auto-corrected.
+ *
+ * A pin that is hard-blocked (strapping / input-only) is still repaired,
+ * because the dropdown cannot offer it. Unset keys are filled with defaults,
+ * skipping pins already in use to avoid creating conflicts by default.
+ */
+export function assignPins(
+  catalog: Catalog,
+  board: Board,
+  enabled: readonly string[],
+  current: Readonly<Record<string, number>>,
+): Record<string, number> {
+  const keys = enabled.flatMap((fid) => PIN_FIELDS[fid] ?? []);
+  const next: Record<string, number> = {};
+  const taken = new Set<number>();
+
+  for (const key of keys) {
+    const feature = featureForPinKey(catalog, key);
+    const value = current[key];
+    if (!feature || value === undefined) continue;
+    if (pinBlockReason(board, feature, value) !== null) continue;
+    // Duplicates are intentionally preserved here: detectPinConflicts reports
+    // them and the Launcher blocks the build until they are resolved.
+    next[key] = value;
+    taken.add(value);
+  }
+
+  for (const key of keys) {
+    if (key in next) continue;
+    const feature = featureForPinKey(catalog, key);
+    if (!feature) continue;
+    const preferred =
+      key === "oled_sda"
+        ? board.default_i2c?.sda
+        : key === "oled_scl"
+          ? board.default_i2c?.scl
+          : undefined;
+    const candidates =
+      preferred === undefined ? boardPins(board) : [preferred, ...boardPins(board)];
+    const pick = candidates.find(
+      (pin) => pinBlockReason(board, feature, pin) === null && !taken.has(pin),
+    );
+    if (pick !== undefined) {
+      next[key] = pick;
+      taken.add(pick);
+    }
+  }
+
+  return next;
+}
+
     );
     if (pick !== undefined) {
       next[key] = pick;
