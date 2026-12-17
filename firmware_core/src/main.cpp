@@ -6,7 +6,17 @@
 // zero flash and zero RAM.
 
 #include <Arduino.h>
-#include "user_config.h"
+
+// user_config.h is generated per build. A build with zero features needs no
+// configuration at all, so its absence is not an error.
+#if defined(__has_include)
+  #if __has_include("user_config.h")
+    #include "user_config.h"
+  #endif
+#else
+  #include "user_config.h"
+#endif
+
 
 #ifdef FEATURE_WIFI
   #include "wifi_mod.h"
