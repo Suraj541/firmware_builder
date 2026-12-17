@@ -510,16 +510,17 @@ def merge_flash_image_file(
     output_dir: Path,
     ota_capable: bool = False,
     flash_size: int = 4 * 1024 * 1024,
+    out_filename: str = "qemu_flash.bin",
 ) -> Tuple[Optional[Path], List[str]]:
-    """Create a 4 MB `qemu_flash.bin` inside `project_dir`.
+    """Create a merged SPI flash image inside `project_dir`.
 
-    Tries `esptool merge-bin --pad-to-size 4MB` first (supporting `esptool` 5.x
+    Tries `esptool merge-bin --pad-to-size <N>MB` first (supporting `esptool` 5.x
     or `tool-esptool`) and falls back to `assemble_flash_image()` if `esptool`
     is absent or lacks `merge-bin` (e.g. `tool-esptoolpy` 3.0).
     """
     import board_flash
 
-    out = project_dir / "qemu_flash.bin"
+    out = project_dir / out_filename
     log: List[str] = []
 
     if not board_flash.is_esp32(chip_family):
@@ -544,6 +545,8 @@ def merge_flash_image_file(
         segments.append((offset, src))
 
     esptool = find_esptool()
+    pad_mb = max(1, flash_size // (1024 * 1024))
+    pad_arg = f"{pad_mb}MB"
     if esptool is not None:
         argv = esptool + [
             "--chip",
@@ -552,7 +555,7 @@ def merge_flash_image_file(
             "-o",
             str(out),
             "--pad-to-size",
-            "4MB",
+            pad_arg,
         ]
         for offset, path in segments:
             argv += [f"0x{offset:x}", str(path)]
@@ -565,21 +568,24 @@ def merge_flash_image_file(
                     "esptool merge-bin "
                     + " ".join(f"0x{o:x}:{p.name}" for o, p in segments)
                 )
-                log.append(f"qemu_flash.bin = {out.stat().st_size} bytes")
+                log.append(f"{out.name} = {out.stat().st_size} bytes")
                 return out, log
         except (OSError, subprocess.TimeoutExpired):
             pass
 
     data = assemble_flash_image(chip_family, artifacts, output_dir, flash_size)
     if data is None:
-        return None, ["could not assemble 4 MB flash image"]
+        return None, [f"could not assemble {pad_arg} flash image"]
     out.write_bytes(data)
-    log.append(f"assembled 4 MB qemu_flash.bin ({len(data)} bytes)")
+    log.append(f"assembled {pad_arg} {out.name} ({len(data)} bytes)")
     return out, log
 
 
 def boot_test_file(
-    chip_family: str, flash_path: Path, timeout: int = BOOT_TIMEOUT
+    chip_family: str,
+    flash_path: Path,
+    timeout: int = BOOT_TIMEOUT,
+    cdc_on_boot: bool = False,
 ) -> CheckResult:
     """Boot a 4 MB `qemu_flash.bin` file in QEMU and inspect serial UART output."""
     spec = QEMU_MACHINES.get(chip_family)
@@ -615,7 +621,7 @@ def boot_test_file(
             "Simulation boot test", "skipped", f"could not start QEMU: {exc}", []
         )
     try:
-        return _watch_boot(proc, chip_family, timeout)
+        return _watch_boot(proc, chip_family, timeout, cdc_on_boot=cdc_on_boot)
     finally:
         if proc.poll() is None:
             proc.kill()
@@ -651,7 +657,12 @@ def boot_test(chip_family: str, flash_image: bytes, timeout: int = BOOT_TIMEOUT)
         return boot_test_file(chip_family, flash_path, timeout=timeout)
 
 
-def _watch_boot(proc: "subprocess.Popen[bytes]", chip_family: str, timeout: int) -> CheckResult:
+def _watch_boot(
+    proc: "subprocess.Popen[bytes]",
+    chip_family: str,
+    timeout: int,
+    cdc_on_boot: bool = False,
+) -> CheckResult:
     """Read QEMU's UART stream until setup() completes, it exits, or timeout.
 
     A reader thread drains stdout because Windows' select() cannot wait on a
@@ -701,11 +712,12 @@ def _watch_boot(proc: "subprocess.Popen[bytes]", chip_family: str, timeout: int)
             break
 
     text = b"".join(chunks).decode("utf-8", errors="replace")
-    return _judge_boot(text, chip_family)
+    return _judge_boot(text, chip_family, cdc_on_boot=cdc_on_boot)
 
 
-
-def _judge_boot(output: str, chip_family: str) -> CheckResult:
+def _judge_boot(
+    output: str, chip_family: str, cdc_on_boot: bool = False
+) -> CheckResult:
     log = _tail(output, 18)
     if "phy_module_has_clock_bits" in output:
         return CheckResult(
@@ -742,6 +754,13 @@ def _judge_boot(output: str, chip_family: str) -> CheckResult:
             log,
             uart=output,
         )
+    if cdc_on_boot and "rst:" in output and "entry 0x" in output and output.count("rst:") == 1:
+        return CheckResult(
+            "Simulation boot test", "skipped",
+            f"{chip_family} ROM booted app cleanly in QEMU (Serial routes to USB-CDC instead of UART0).",
+            log,
+            uart=output,
+        )
     if "rst:" in output or "boot:" in output:
         return CheckResult(
             "Simulation boot test", "failed",
@@ -771,6 +790,8 @@ def verify_build(
     run_boot: bool = True,
     ota_capable: bool = False,
     max_app_bytes: Optional[int] = None,
+    flash_size_bytes: int = 4 * 1024 * 1024,
+    cdc_on_boot: bool = False,
 ) -> Dict[str, Any]:
     """Run every verification step and return a JSON-ready report."""
     app = artifacts.get("app")
@@ -806,6 +827,7 @@ def verify_build(
             artifacts=artifacts,
             output_dir=output_dir,
             ota_capable=ota_capable,
+            flash_size=flash_size_bytes,
         )
         if flash_path is None:
             boot = CheckResult(
@@ -814,7 +836,11 @@ def verify_build(
                 merge_log,
             )
         else:
-            boot = boot_test_file(chip_family, flash_path)
+            boot = (
+                boot_test_file(chip_family, flash_path, cdc_on_boot=True)
+                if cdc_on_boot
+                else boot_test_file(chip_family, flash_path)
+            )
             if merge_log:
                 boot.log = merge_log + boot.log
 
