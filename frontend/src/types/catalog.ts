@@ -1,6 +1,6 @@
 /** Shape of features_catalog.json (the single source of truth for the build). */
 
-export type PinType = "digital_io" | "digital_out" | "i2c" | "digital_in";
+export type PinType = "digital_io" | "digital_out" | "i2c" | "digital_in" | "spi";
 
 /**
  * Launcher-style feature groups. "All" is a UI-only filter and never appears on
@@ -17,6 +17,22 @@ export const FEATURE_CATEGORIES = [
 
 export type FeatureCategory = (typeof FEATURE_CATEGORIES)[number];
 
+export interface BuiltInPins {
+  tft?: Record<string, number>;
+  ir_tx?: number;
+  buttons?: Record<string, number>;
+  grove_i2c?: { sda: number; scl: number };
+  keyboard?: Record<string, unknown>;
+  neopixel?: number;
+  mic?: Record<string, number>;
+  sd?: Record<string, number>;
+  speaker?: Record<string, number>;
+  touch?: Record<string, number>;
+  buzzer?: number;
+  power_hold?: number;
+  bat_adc?: number;
+}
+
 export interface Board {
   name: string;
   platform: string;
@@ -24,10 +40,14 @@ export interface Board {
   framework: string;
   chip_family: string;
   flash_size_mb?: number;
+  cdc_on_boot?: boolean;
+  buildable?: boolean;
   safe_gpio: number[];
   input_only_gpio: number[];
   blocked_strapping_gpio: number[];
+  flash_reserved_gpio?: number[];
   default_i2c?: { sda: number; scl: number };
+  built_in_pins?: BuiltInPins;
   notes?: string;
 }
 
@@ -43,7 +63,17 @@ export interface Feature {
   optional_config_fields?: string[];
   pin_type?: PinType | null;
   partition_requirement?: string;
+  description?: string;
   notes?: string;
+}
+
+export interface PresetRecipe {
+  id: string;
+  name: string;
+  board_id: string;
+  features: string[];
+  default_config?: Record<string, string | number | boolean>;
+  description?: string;
 }
 
 export interface PartitionRule {
@@ -59,5 +89,6 @@ export interface Catalog {
   $schema_version?: string;
   boards: Record<string, Board>;
   features: Feature[];
+  presets?: PresetRecipe[];
   partition_rules?: Record<string, PartitionRule> & { resolution?: string };
 }
