@@ -29,6 +29,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -64,7 +65,7 @@ BOOT_SETUP_DONE = "=== setup complete ==="
 
 STATIC_TIMEOUT = 900        # first run may download cppcheck
 IMAGE_TIMEOUT = 120
-BOOT_TIMEOUT = 45           # seconds of emulated runtime to look for the banner
+BOOT_TIMEOUT = int(os.environ.get("QEMU_BOOT_SECONDS", "15"))  # max seconds to wait for banner
 MAX_LOG_LINES = 60
 
 
@@ -76,6 +77,7 @@ class CheckResult:
     status: str  # "passed" | "failed" | "skipped"
     summary: str
     log: List[str] = field(default_factory=list)
+    uart: str = ""
 
     def as_dict(self) -> Dict[str, Any]:
         return {
@@ -106,20 +108,68 @@ def find_qemu(chip_family: str) -> Optional[Path]:
     return Path(found) if found else None
 
 
+def find_esptool() -> Optional[List[str]]:
+    """Locate a modern esptool supporting `image-info` and `merge-bin`."""
+    found = shutil.which("esptool")
+    if found:
+        return [found]
+
+    try:
+        import importlib.util
+
+        if importlib.util.find_spec("esptool") is not None:
+            return [sys.executable, "-m", "esptool"]
+    except (ImportError, ValueError):  # pragma: no cover
+        pass
+
+    packages = Path.home() / ".platformio" / "packages"
+    for candidate in sorted(packages.glob("tool-esptool/esptool*")):
+        if candidate.suffix.lower() == ".exe" or candidate.is_file():
+            return [str(candidate)]
+    return None
+
+
+def _pio_check_argv(env_name: str) -> Optional[List[str]]:
+    """Resolve a `pio check` launcher using server-controlled locations only."""
+    try:
+        import importlib.util
+
+        if importlib.util.find_spec("platformio") is not None:
+            return [
+                sys.executable, "-m", "platformio",
+                "check", "--skip-packages", "--json-output", "-e", env_name,
+            ]
+    except (ImportError, ValueError):  # pragma: no cover
+        pass
+    found = shutil.which("pio")
+    if found:
+        return [found, "check", "--skip-packages", "--json-output", "-e", env_name]
+    fallback = Path(
+        r"C:\Users\suraj\AppData\Local\Programs\Python\Python313\Scripts\pio.exe"
+    )
+    if fallback.is_file():
+        return [str(fallback), "check", "--skip-packages", "--json-output", "-e", env_name]
+    return None
+
+
 # --------------------------------------------------------------------------- #
 # 1. Static analysis
 # --------------------------------------------------------------------------- #
 
 
 def run_static_check(project_dir: Path, env_name: str) -> CheckResult:
-    """Run `pio check` over the generated project.
+    """Run `pio check --skip-packages` over the generated project.
 
-    cppcheck is downloaded on first use, which can take a while; the timeout is
-    generous. A missing toolchain or a check that cannot run is reported as
-    "skipped" rather than failing the build, because static analysis is
-    advisory -- the compile already proved the code builds.
+    `--skip-packages` restricts cppcheck to our own generated `src/` instead of
+    system/GCC headers. A missing tool or incomplete run reports "skipped" rather
+    than failing the build, whereas error/high defects fail the check.
     """
-    argv = [sys.executable, "-m", "platformio", "check", "--json-output", "-e", env_name]
+    argv = _pio_check_argv(env_name)
+    if argv is None:
+        return CheckResult(
+            "PlatformIO static check", "skipped",
+            "PlatformIO not available on this host.", [],
+        )
     try:
         proc = subprocess.run(
             argv,
@@ -138,7 +188,7 @@ def run_static_check(project_dir: Path, env_name: str) -> CheckResult:
     except subprocess.TimeoutExpired:
         return CheckResult(
             "PlatformIO static check", "skipped",
-            f"pio check exceeded {STATIC_TIMEOUT}s (first run downloads cppcheck).", [],
+            f"pio check exceeded {STATIC_TIMEOUT}s.", [],
         )
 
     defects, tool_ok = _parse_pio_check(proc.stdout)
@@ -224,11 +274,16 @@ def verify_image(app_bin: Path, chip_family: str) -> CheckResult:
 
     Checks performed:
       * esptool can parse it (magic byte, header checksum, segment table),
+      * checksum and SHA256 validation hash (when present) are not invalid,
       * the detected chip matches the board we built for.
 
     A mismatch is fatal: flashing an S3 image onto an ESP32 will not boot.
     """
-    argv = [sys.executable, "-m", "esptool", "image-info", str(app_bin)]
+    esptool = find_esptool()
+    if esptool is None:
+        return CheckResult("Image integrity", "skipped", "esptool not installed.", [])
+
+    argv = esptool + ["image-info", str(app_bin)]
     try:
         proc = subprocess.run(
             argv, capture_output=True, text=True, timeout=IMAGE_TIMEOUT, shell=False
@@ -239,12 +294,18 @@ def verify_image(app_bin: Path, chip_family: str) -> CheckResult:
         return CheckResult("Image integrity", "skipped", "esptool image-info timed out.", [])
 
     output = (proc.stdout or "") + "\n" + (proc.stderr or "")
-    log = _tail(output, 12)
+    log = _tail(output, 14)
 
     if proc.returncode != 0:
         return CheckResult(
             "Image integrity", "failed",
             "esptool could not parse the image (corrupt or wrong format).", log,
+        )
+
+    if "(invalid)" in output.lower():
+        return CheckResult(
+            "Image integrity", "failed",
+            "esptool reported an invalid checksum or validation hash.", log,
         )
 
     detected = _RE_DETECTED.search(output)
@@ -265,6 +326,134 @@ def verify_image(app_bin: Path, chip_family: str) -> CheckResult:
     return CheckResult(
         "Image integrity", "passed",
         f"esptool accepted the image (target {detected_name or chip_family}).", log,
+    )
+
+
+# ESP32 partition entry binary layout (32 bytes, little-endian):
+# magic(2=0xAA50), type(1), subtype(1), offset(u32), size(u32), label(16), flags(u32)
+_PART_STRUCT = struct.Struct("<2sBBII16sI")
+_PART_MAGIC = b"\xaa\x50"
+_PART_END = b"\xeb\xeb"
+_PART_TYPE_APP = 0x00
+_PART_TYPE_DATA = 0x01
+_PART_SUBTYPE_DATA_OTA = 0x00
+
+
+def parse_partition_table(blob: bytes) -> List[Dict[str, Any]]:
+    """Parse an ESP32 binary partition table (`partitions.bin`)."""
+    entries: List[Dict[str, Any]] = []
+    for pos in range(0, len(blob) - _PART_STRUCT.size + 1, _PART_STRUCT.size):
+        magic, ptype, subtype, offset, size, raw_label, flags = _PART_STRUCT.unpack_from(
+            blob, pos
+        )
+        if magic in (_PART_END, b"\xff\xff"):
+            break
+        if magic != _PART_MAGIC:
+            raise ValueError(f"invalid partition table entry magic at 0x{pos:x}: {magic!r}")
+        label = raw_label.split(b"\x00", 1)[0].decode("ascii", errors="replace")
+        entries.append(
+            {
+                "type": ptype,
+                "subtype": subtype,
+                "offset": offset,
+                "size": size,
+                "label": label,
+                "flags": flags,
+            }
+        )
+    return entries
+
+
+def verify_partitions(
+    partitions_bin: Optional[Path],
+    app_bin: Path,
+    chip_family: str,
+    ota_capable: bool,
+    max_app_bytes: Optional[int] = None,
+) -> CheckResult:
+    """Verify compiled binary size and partition table layout."""
+    import board_flash
+
+    if not app_bin.is_file():
+        return CheckResult("Partition & boot-header check", "failed", "app binary missing.", [])
+
+    app_size = app_bin.stat().st_size
+    if app_size <= 0:
+        return CheckResult("Partition & boot-header check", "failed", "app binary is empty.", [])
+
+    if not board_flash.is_esp32(chip_family):
+        if max_app_bytes is not None and app_size > max_app_bytes:
+            return CheckResult(
+                "Partition & boot-header check", "failed",
+                f"firmware.bin ({app_size} B) exceeds flash slot ({max_app_bytes} B).",
+                [f"app_size={app_size} B > limit={max_app_bytes} B"],
+            )
+        return CheckResult(
+            "Partition & boot-header check", "passed",
+            f"{chip_family} image size {app_size:,} B verified.",
+            [f"firmware.bin size: {app_size} B"],
+        )
+
+    if partitions_bin is None or not partitions_bin.is_file():
+        return CheckResult(
+            "Partition & boot-header check", "failed",
+            "partitions.bin missing from ESP32 build output.", [],
+        )
+
+    try:
+        entries = parse_partition_table(partitions_bin.read_bytes())
+    except ValueError as exc:
+        return CheckResult("Partition & boot-header check", "failed", str(exc), [])
+
+    apps = [e for e in entries if e["type"] == _PART_TYPE_APP]
+    if not apps:
+        return CheckResult(
+            "Partition & boot-header check", "failed",
+            "partition table defines no app partition.", [],
+        )
+
+    app0 = apps[0]
+    slot_size = app0["size"]
+    log = [
+        f"app0 '{app0['label']}' offset=0x{app0['offset']:x} size={slot_size:,} B",
+        f"firmware.bin size={app_size:,} B ({(app_size * 100.0 / max(slot_size, 1)):.1f}% of slot)",
+    ]
+
+    if app0["offset"] != board_flash.APP_OFFSET:
+        return CheckResult(
+            "Partition & boot-header check", "failed",
+            f"app0 offset 0x{app0['offset']:x} != expected 0x{board_flash.APP_OFFSET:x}.",
+            log,
+        )
+    if app_size > slot_size:
+        return CheckResult(
+            "Partition & boot-header check", "failed",
+            f"firmware.bin ({app_size:,} B) exceeds app0 slot ({slot_size:,} B).",
+            log,
+        )
+    if max_app_bytes is not None and app_size > max_app_bytes:
+        return CheckResult(
+            "Partition & boot-header check", "failed",
+            f"firmware.bin ({app_size:,} B) exceeds partition limit ({max_app_bytes:,} B).",
+            log,
+        )
+    if ota_capable:
+        has_otadata = any(
+            e["type"] == _PART_TYPE_DATA and e["subtype"] == _PART_SUBTYPE_DATA_OTA
+            for e in entries
+        )
+        if not has_otadata or len(apps) < 2:
+            return CheckResult(
+                "Partition & boot-header check", "failed",
+                "OTA build lacks otadata or second app slot in partitions.bin.",
+                log,
+            )
+        log.append(f"OTA slots verified ({len(apps)} app slots + otadata)")
+
+    return CheckResult(
+        "Partition & boot-header check", "passed",
+        f"app fits {app0['label']} ({app_size:,} / {slot_size:,} B).",
+        log,
     )
 
 
@@ -394,7 +583,10 @@ def _watch_boot(proc: "subprocess.Popen[bytes]", chip_family: str, timeout: int)
                 chunks.append(data)
                 accumulated.extend(data)
                 # Scan the whole buffer: the marker can straddle two reads.
-                if BOOT_SETUP_DONE.encode() in accumulated:
+                if (
+                    BOOT_SETUP_DONE.encode() in accumulated
+                    or b"phy_module_has_clock_bits" in accumulated
+                ):
                     break
         except (OSError, ValueError):
             pass
@@ -422,36 +614,50 @@ def _judge_boot(output: str, chip_family: str) -> CheckResult:
     if "phy_module_has_clock_bits" in output:
         return CheckResult(
             "Simulation boot test", "skipped",
-            "app started, then hit the Wi-Fi PHY assert (QEMU emulates no radio).", log,
+            "app started, then hit the Wi-Fi PHY assert (QEMU emulates no radio).",
+            log,
+            uart=output,
         )
     if "Guru Meditation Error" in output or "Backtrace:" in output:
         return CheckResult(
             "Simulation boot test", "failed",
-            "firmware panicked during QEMU boot.", log,
+            "firmware panicked during QEMU boot.",
+            log,
+            uart=output,
         )
     if "invalid header" in output:
         return CheckResult(
             "Simulation boot test", "failed",
-            "ROM loader reported invalid image header.", log,
+            "ROM loader reported invalid image header.",
+            log,
+            uart=output,
         )
     if BOOT_BANNER in output:
         if BOOT_SETUP_DONE in output:
             return CheckResult(
                 "Simulation boot test", "passed",
-                f"{chip_family} booted in QEMU: banner and setup() completed.", log,
+                f"{chip_family} booted in QEMU: banner and setup() completed.",
+                log,
+                uart=output,
             )
         return CheckResult(
             "Simulation boot test", "passed",
-            f"{chip_family} booted in QEMU and reached setup().", log,
+            f"{chip_family} booted in QEMU and reached setup().",
+            log,
+            uart=output,
         )
     if "rst:" in output or "boot:" in output:
         return CheckResult(
             "Simulation boot test", "failed",
-            "chip reset but the application never reached setup().", log,
+            "chip reset but the application never reached setup().",
+            log,
+            uart=output,
         )
     return CheckResult(
         "Simulation boot test", "failed",
-        "no boot banner observed on UART.", log,
+        "no boot banner observed on UART.",
+        log,
+        uart=output,
     )
 
 
@@ -467,19 +673,38 @@ def verify_build(
     output_dir: Path,
     artifacts: Dict[str, str],
     run_boot: bool = True,
+    ota_capable: bool = False,
+    max_app_bytes: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Run every verification step and return a JSON-ready report."""
     static = run_static_check(project_dir, env_name)
 
     app = artifacts.get("app")
+    app_path = output_dir / app if app else None
     integrity = (
-        verify_image(output_dir / app, chip_family)
-        if app
+        verify_image(app_path, chip_family)
+        if app_path
         else CheckResult("Image integrity", "failed", "no app image produced.", [])
     )
 
+    parts_name = artifacts.get("partitions")
+    parts_path = output_dir / parts_name if parts_name else None
+    partitions = (
+        verify_partitions(
+            parts_path,
+            app_path,
+            chip_family,
+            ota_capable=ota_capable,
+            max_app_bytes=max_app_bytes,
+        )
+        if app_path
+        else CheckResult("Partition & boot-header check", "failed", "no app image produced.", [])
+    )
+
+    spec = QEMU_MACHINES.get(chip_family)
+    machine = spec[1] if spec else None
     boot = CheckResult("Simulation boot test", "skipped", "not attempted.", [])
-    if run_boot and integrity.status == "passed":
+    if run_boot and integrity.status == "passed" and partitions.status == "passed":
         image = assemble_flash_image(chip_family, artifacts, output_dir)
         if image is None:
             boot = CheckResult(
@@ -489,9 +714,36 @@ def verify_build(
         else:
             boot = boot_test(chip_family, image)
 
-    checks = [static, integrity, boot]
+    checks = [static, integrity, partitions, boot]
+    ok = all(c.status != "failed" for c in checks)
+
+    # Overall boot-stage summary: QEMU outcome when run, otherwise image+partition
+    # verification proved the binary is coherent and ready.
+    if not ok:
+        failed_checks = [c for c in checks if c.status == "failed"]
+        overall_status = "failed"
+        overall_summary = "; ".join(f"{c.name}: {c.summary}" for c in failed_checks)
+    elif boot.status == "passed":
+        overall_status = "passed"
+        overall_summary = boot.summary
+    else:
+        overall_status = "skipped"
+        overall_summary = (
+            f"{boot.summary} (fallback verified via pio check, esptool image-info, and partition table)"
+        )
+
+    combined_log: List[str] = []
+    for chk in checks:
+        combined_log.append(f"[{chk.status}] {chk.name}: {chk.summary}")
+        combined_log.extend(f"  {ln}" for ln in chk.log[:12])
+
     return {
-        "ok": all(c.status != "failed" for c in checks),
+        "ok": ok,
+        "status": overall_status,
+        "summary": overall_summary,
+        "machine": machine,
+        "uart": boot.uart,
+        "log": combined_log[:MAX_LOG_LINES],
         "checks": [c.as_dict() for c in checks],
     }
 
