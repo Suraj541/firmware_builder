@@ -1,0 +1,798 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ESP Firmware Studio — Modular ESP32 / ESP8266 Firmware Mixer</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../../tailwind.config.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Mulish:wght@600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Spline+Sans+Mono:wght@500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-dark-background text-dark-on-background font-body antialiased">
+
+  <div class="min-h-screen flex flex-col bg-dark-background">
+
+    <!-- Top Navigation Bar -->
+    <header class="sticky top-0 z-30 bg-dark-surface-container-low border-b border-dark-outline-variant px-gutter-lg py-gutter-md">
+      <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-gutter-md">
+
+        <!-- Left: Brand Logo & Subtitle -->
+        <div class="flex items-center gap-gutter-md">
+          <div class="w-10 h-10 rounded-md bg-dark-primary-container flex items-center justify-center text-dark-on-primary-container shrink-0">
+            <span class="material-symbols-outlined" style="font-size: 22px;" aria-hidden="true">memory</span>
+          </div>
+          <div class="flex flex-col">
+            <h1 class="font-headline text-headline-md text-dark-on-surface leading-tight">ESP Firmware Studio</h1>
+            <p class="font-body text-body-sm text-dark-on-surface-variant">Modular ESP32 / ESP8266 Firmware Mixer</p>
+          </div>
+        </div>
+
+        <!-- Center: Target Hardware Selector Dropdown -->
+        <div class="relative">
+          <button
+            id="chip-selector-btn"
+            type="button"
+            aria-expanded="false"
+            aria-haspopup="listbox"
+            class="inline-flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-md bg-dark-surface-container-high border border-dark-outline-variant hover:border-dark-primary transition-colors duration-state-change ease-state-change"
+          >
+            <span class="material-symbols-outlined text-dark-primary" style="font-size: 18px;" aria-hidden="true">developer_board</span>
+            <span id="selected-chip-name" class="font-mono text-mono-md text-dark-on-surface">ESP32</span>
+            <span id="selected-chip-flash" class="inline-flex items-center px-gutter-sm py-0.5 rounded bg-dark-secondary-container text-dark-on-secondary-container font-mono text-mono-sm">4 MB</span>
+            <span id="selected-chip-arch" class="inline-flex items-center px-gutter-sm py-0.5 rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface-variant font-mono text-mono-sm">Xtensa LX6</span>
+            <span class="material-symbols-outlined text-dark-on-surface-variant" style="font-size: 18px;" aria-hidden="true">expand_more</span>
+          </button>
+
+          <!-- Chip Family Dropdown Popover -->
+          <div
+            id="chip-dropdown"
+            role="listbox"
+            aria-label="Target Espressif Chip Family"
+            hidden
+            class="absolute left-1/2 -translate-x-1/2 mt-2 w-96 max-w-[92vw] rounded-lg bg-dark-surface-container border border-dark-outline-variant p-gutter-sm z-40 flex flex-col gap-gutter-xs"
+          >
+            <div class="px-gutter-sm py-gutter-xs border-b border-dark-outline-variant flex items-center justify-between">
+              <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Espressif Target Family</span>
+              <span class="font-mono text-mono-sm text-dark-on-surface-variant">7 Chips</span>
+            </div>
+            <div id="chip-options-list" class="flex flex-col gap-gutter-xs"></div>
+          </div>
+        </div>
+
+        <!-- Right: AI Provider Settings + Catalog / Firmware Mixer Tabs -->
+        <div class="flex items-center gap-gutter-md">
+          <button
+            id="open-ai-settings-btn"
+            type="button"
+            data-component-id="button-secondary-with-icon"
+            data-component-type="button"
+            data-component-variant="secondary"
+            class="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-md bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant hover:border-dark-primary transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary"
+          >
+            <span class="material-symbols-outlined" style="font-size: 18px;" aria-hidden="true">settings</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">AI Provider Settings</span>
+          </button>
+
+          <!-- COMPONENT: tabs-horizontal -->
+          <div
+            data-component-id="tabs-horizontal"
+            data-component-type="tabs"
+            data-component-variant="horizontal"
+          >
+            <div role="tablist" aria-label="Workspace mode" class="inline-flex items-center p-1 rounded-md bg-dark-surface-container-lowest border border-dark-outline-variant gap-1">
+              <button
+                role="tab"
+                id="tab-catalog"
+                aria-selected="false"
+                tabindex="-1"
+                class="px-gutter-md py-1.5 rounded text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change ease-state-change"
+              >
+                <span data-design-text-token="label-lg" class="font-label text-label-lg">Catalog</span>
+              </button>
+              <button
+                role="tab"
+                id="tab-mixer"
+                aria-selected="true"
+                tabindex="0"
+                class="px-gutter-md py-1.5 rounded bg-dark-surface-container-high text-dark-primary transition-colors duration-state-change ease-state-change"
+              >
+                <span data-design-text-token="label-lg" class="font-label text-label-lg">Firmware Mixer</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </header>
+
+    <!-- Main 3-Column Workspace -->
+    <main class="flex-1 max-w-7xl w-full mx-auto p-gutter-lg grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+
+      <!-- LEFT COLUMN: IoT Feature Library -->
+      <section aria-label="IoT Feature Library" class="lg:col-span-4 bg-dark-surface-container border border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md">
+        <header class="flex items-center justify-between gap-gutter-sm">
+          <div>
+            <h2 class="font-headline text-headline-sm text-dark-on-surface">IoT Feature Library</h2>
+            <p class="font-body text-body-sm text-dark-on-surface-variant">Toggle C++ drivers &amp; protocol stacks</p>
+          </div>
+          <span id="enabled-count-badge" class="inline-flex items-center px-gutter-sm py-0.5 rounded bg-dark-secondary-container text-dark-on-secondary-container font-mono text-mono-sm tabular-nums">5 active</span>
+        </header>
+
+        <!-- Search Bar -->
+        <label data-component-id="input-field-icon" data-component-type="input-field" data-component-variant="with-icon" class="flex flex-col gap-gutter-xs w-full">
+          <span class="sr-only">Search IoT modules</span>
+          <div class="relative flex items-center">
+            <span aria-hidden="true" class="material-symbols-outlined text-dark-on-surface-variant absolute left-3 pointer-events-none" style="font-size: 18px;">search</span>
+            <input
+              id="feature-search-input"
+              type="search"
+              placeholder="Search modules, sensors, OTA..."
+              class="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant pl-9 pr-gutter-md py-gutter-sm font-body text-body-md text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none"
+            >
+          </div>
+        </label>
+
+        <!-- Category Filter Pills -->
+        <div id="category-pills" class="flex flex-wrap items-center gap-gutter-xs" role="group" aria-label="Feature categories">
+          <button type="button" data-category="All" class="category-pill px-gutter-sm py-1 rounded-full bg-dark-primary text-dark-on-primary font-label text-label-sm transition-colors duration-state-change">All</button>
+          <button type="button" data-category="Connectivity" class="category-pill px-gutter-sm py-1 rounded-full bg-dark-surface-container-high text-dark-on-surface-variant border border-dark-outline-variant hover:text-dark-on-surface font-label text-label-sm transition-colors duration-state-change">Connectivity</button>
+          <button type="button" data-category="Sensors" class="category-pill px-gutter-sm py-1 rounded-full bg-dark-surface-container-high text-dark-on-surface-variant border border-dark-outline-variant hover:text-dark-on-surface font-label text-label-sm transition-colors duration-state-change">Sensors</button>
+          <button type="button" data-category="Displays & UI" class="category-pill px-gutter-sm py-1 rounded-full bg-dark-surface-container-high text-dark-on-surface-variant border border-dark-outline-variant hover:text-dark-on-surface font-label text-label-sm transition-colors duration-state-change">Displays &amp; UI</button>
+          <button type="button" data-category="Actuators" class="category-pill px-gutter-sm py-1 rounded-full bg-dark-surface-container-high text-dark-on-surface-variant border border-dark-outline-variant hover:text-dark-on-surface font-label text-label-sm transition-colors duration-state-change">Actuators</button>
+          <button type="button" data-category="System" class="category-pill px-gutter-sm py-1 rounded-full bg-dark-surface-container-high text-dark-on-surface-variant border border-dark-outline-variant hover:text-dark-on-surface font-label text-label-sm transition-colors duration-state-change">System</button>
+        </div>
+
+        <!-- Scrollable Feature Cards -->
+        <div id="feature-cards-list" class="flex flex-col gap-gutter-sm max-h-[640px] overflow-y-auto pr-1"></div>
+      </section>
+
+      <!-- CENTER COLUMN: Interactive Pinout & Configurator -->
+      <section aria-label="Interactive Pinout and Configurator" class="lg:col-span-4 bg-dark-surface-container border border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md">
+        <header class="flex items-center justify-between gap-gutter-sm">
+          <div>
+            <h2 class="font-headline text-headline-sm text-dark-on-surface">Interactive Pinout &amp; Configurator</h2>
+            <p class="font-body text-body-sm text-dark-on-surface-variant">Hardware GPIO mapping &amp; NVS parameters</p>
+          </div>
+          <span id="pinout-chip-badge" class="inline-flex items-center px-gutter-sm py-0.5 rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-primary font-mono text-mono-sm">ESP32-WROOM</span>
+        </header>
+
+        <!-- GPIO Safety Legend -->
+        <div class="flex flex-wrap items-center gap-gutter-xs bg-dark-surface-container-lowest border border-dark-outline-variant rounded-md p-gutter-sm">
+          <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-0.5 rounded bg-safe-container text-on-safe-container">
+            <span class="w-1.5 h-1.5 rounded-full bg-safe" aria-hidden="true"></span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">Safe GPIO</span>
+          </span>
+          <span data-component-id="badge-warning" data-component-type="badge" data-component-variant="warning" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-0.5 rounded bg-caution-container text-on-caution-container">
+            <span class="w-1.5 h-1.5 rounded-full bg-caution" aria-hidden="true"></span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">Input-Only 34–39</span>
+          </span>
+          <span data-component-id="badge-error" data-component-type="badge" data-component-variant="error" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-0.5 rounded bg-blocked-container text-on-blocked-container">
+            <span class="w-1.5 h-1.5 rounded-full bg-blocked" aria-hidden="true"></span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">Blocked Strapping 0/2/12/15</span>
+          </span>
+        </div>
+
+        <!-- Visual ESP32 Board Diagram -->
+        <div class="bg-dark-surface-container-lowest border border-dark-outline-variant rounded-md p-gutter-md">
+          <div class="grid grid-cols-12 gap-gutter-sm items-center">
+            <!-- Left Pin Header -->
+            <div id="board-left-pins" class="col-span-4 flex flex-col gap-1"></div>
+
+            <!-- Center ESP32 Module Shield -->
+            <div class="col-span-4 flex flex-col items-center justify-between gap-gutter-md py-gutter-md px-gutter-sm rounded-md bg-dark-surface-container-high border border-dark-outline-variant min-h-[220px]">
+              <div class="w-full flex flex-col items-center gap-1 border-b border-dark-outline-variant pb-gutter-sm">
+                <span class="material-symbols-outlined text-dark-primary" style="font-size: 20px;" aria-hidden="true">wifi</span>
+                <span class="font-mono text-mono-sm text-dark-on-surface-variant">2.4 GHz PCB</span>
+              </div>
+              <div class="flex flex-col items-center text-center gap-1">
+                <span id="board-diagram-chip" class="font-mono text-mono-md text-dark-on-surface">ESP32</span>
+                <span class="font-mono text-mono-sm text-dark-on-surface-variant">30-PIN DEVKIT</span>
+              </div>
+              <div class="w-12 h-5 rounded-sm bg-dark-surface-container-lowest border border-dark-outline-variant flex items-center justify-center">
+                <span class="font-mono text-mono-sm text-dark-on-surface-variant">USB-C</span>
+              </div>
+            </div>
+
+            <!-- Right Pin Header -->
+            <div id="board-right-pins" class="col-span-4 flex flex-col gap-1"></div>
+          </div>
+        </div>
+
+        <!-- Assigned GPIO Pin Table -->
+        <div class="flex flex-col gap-gutter-xs">
+          <div class="flex items-center justify-between">
+            <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Assigned Feature Pins</span>
+            <span class="font-mono text-mono-sm text-dark-on-surface-variant">Auto-validated</span>
+          </div>
+          <div class="rounded-md border border-dark-outline-variant overflow-hidden">
+            <table class="w-full text-left border-collapse">
+              <thead class="bg-dark-surface-container-lowest border-b border-dark-outline-variant">
+                <tr>
+                  <th class="px-gutter-sm py-1.5 font-label text-label-sm text-dark-on-surface-variant">Module</th>
+                  <th class="px-gutter-sm py-1.5 font-label text-label-sm text-dark-on-surface-variant">GPIO</th>
+                  <th class="px-gutter-sm py-1.5 font-label text-label-sm text-dark-on-surface-variant">Safety</th>
+                </tr>
+              </thead>
+              <tbody id="pin-assignment-tbody" class="divide-y divide-dark-outline-variant bg-dark-surface-container-low"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Network & AI Behavior Configurator -->
+        <div class="flex flex-col gap-gutter-md pt-gutter-sm border-t border-dark-outline-variant">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
+            <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="flex flex-col gap-gutter-xs">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">Wi-Fi SSID</span>
+              <input
+                id="wifi-ssid-input"
+                type="text"
+                value="Lab_IoT_24GHz"
+                class="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-gutter-sm py-1.5 font-mono text-mono-sm text-dark-on-surface focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none"
+              >
+            </label>
+
+            <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="flex flex-col gap-gutter-xs">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">MQTT Broker</span>
+              <input
+                id="mqtt-broker-input"
+                type="text"
+                value="mqtt://192.168.1.40:1883"
+                class="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-gutter-sm py-1.5 font-mono text-mono-sm text-dark-on-surface focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none"
+              >
+            </label>
+          </div>
+
+          <label class="flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-label text-label-sm text-dark-on-surface-variant">Custom AI Behavior Rule</span>
+              <span class="font-mono text-mono-sm text-dark-primary">C++ Codegen Prompt</span>
+            </div>
+            <textarea
+              id="ai-rule-textarea"
+              rows="3"
+              class="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-gutter-sm py-gutter-sm font-body text-body-sm text-dark-on-surface focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none"
+            >Sample DHT22 every 15s, publish JSON to sensors/lab/climate, and trip Relay GPIO 26 if temp &gt; 32°C.</textarea>
+          </label>
+        </div>
+      </section>
+
+      <!-- RIGHT COLUMN: Merged Firmware Stack & QEMU Simulator -->
+      <section aria-label="Merged Firmware Stack and QEMU Simulator" class="lg:col-span-4 bg-dark-surface-container border border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md">
+
+        <!-- Merged Firmware Recipe Card -->
+        <article
+          data-component-id="card-elevated"
+          data-component-type="card"
+          data-component-variant="elevated"
+          class="bg-dark-surface-container-high border border-dark-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-sm"
+        >
+          <header class="flex items-start justify-between gap-gutter-sm">
+            <div>
+              <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-dark-on-surface">Merged Firmware Recipe</h2>
+              <p id="recipe-target-subtitle" data-design-text-token="body-sm" class="font-body text-body-sm text-dark-on-surface-variant">ESP32 · 4.00 MB Partition</p>
+            </div>
+            <span id="recipe-module-count" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-primary tabular-nums">5 modules</span>
+          </header>
+
+          <!-- Combined Modules Chips -->
+          <div id="recipe-modules-list" class="flex flex-wrap gap-1.5"></div>
+
+          <!-- Total Estimated Flash Usage Bar -->
+          <div class="flex flex-col gap-1 pt-gutter-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-label text-label-sm text-dark-on-surface-variant">Estimated Flash Usage</span>
+              <span id="flash-usage-label" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">1,127 KB / 4,096 KB (27.5%)</span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-dark-surface-container-lowest overflow-hidden border border-dark-outline-variant">
+              <div id="flash-usage-bar" class="h-full rounded-full bg-dark-primary transition-colors duration-state-change" style="width: 27.5%;"></div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Primary CTA: Merge, Simulate & Build .BIN -->
+        <button
+          id="build-firmware-btn"
+          data-component-id="button-primary"
+          data-component-type="button"
+          data-component-variant="primary"
+          type="button"
+          class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded-md bg-dark-primary text-dark-on-primary hover:bg-dark-secondary transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary"
+        >
+          <span class="material-symbols-outlined" style="font-size: 18px;" aria-hidden="true">build_circle</span>
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Merge, Simulate &amp; Build .BIN</span>
+        </button>
+
+        <!-- 4-Step Live Pipeline Tracker -->
+        <div class="bg-dark-surface-container-low border border-dark-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between">
+            <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Build &amp; QEMU Pipeline</span>
+            <span id="pipeline-status-text" class="font-mono text-mono-sm text-safe">Verified</span>
+          </div>
+          <ol id="pipeline-steps-list" class="flex flex-col gap-gutter-xs">
+            <li data-step="1" class="flex items-center justify-between gap-gutter-sm py-1">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="material-symbols-outlined text-safe" style="font-size: 18px;" aria-hidden="true">check_circle</span>
+                <span class="font-body text-body-sm text-dark-on-surface">1. AI Rule Validation</span>
+              </div>
+              <span class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">0.4s</span>
+            </li>
+            <li data-step="2" class="flex items-center justify-between gap-gutter-sm py-1">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="material-symbols-outlined text-safe" style="font-size: 18px;" aria-hidden="true">check_circle</span>
+                <span class="font-body text-body-sm text-dark-on-surface">2. C++ Module Merge &amp; Compile</span>
+              </div>
+              <span class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">3.2s</span>
+            </li>
+            <li data-step="3" class="flex items-center justify-between gap-gutter-sm py-1">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="material-symbols-outlined text-safe" style="font-size: 18px;" aria-hidden="true">check_circle</span>
+                <span class="font-body text-body-sm text-dark-on-surface">3. QEMU Virtual Boot Test</span>
+              </div>
+              <span class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">1.8s</span>
+            </li>
+            <li data-step="4" class="flex items-center justify-between gap-gutter-sm py-1">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="material-symbols-outlined text-dark-primary" style="font-size: 18px;" aria-hidden="true">bolt</span>
+                <span class="font-body text-body-sm text-dark-primary">4. Ready to Flash</span>
+              </div>
+              <span class="font-mono text-mono-sm text-dark-primary">1.10 MB .BIN</span>
+            </li>
+          </ol>
+        </div>
+
+        <!-- Collapsible Dark Terminal: QEMU Serial UART Logs -->
+        <div class="rounded-md border border-dark-outline-variant overflow-hidden bg-dark-surface-container-lowest">
+          <button
+            id="toggle-terminal-btn"
+            type="button"
+            aria-expanded="true"
+            class="w-full flex items-center justify-between px-gutter-md py-gutter-sm bg-dark-surface-container-low border-b border-dark-outline-variant hover:bg-dark-surface-container-high transition-colors duration-state-change"
+          >
+            <div class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-dark-primary" style="font-size: 16px;" aria-hidden="true">terminal</span>
+              <span class="font-mono text-mono-sm text-dark-on-surface">QEMU Serial UART (115200 baud)</span>
+            </div>
+            <span id="terminal-chevron" class="material-symbols-outlined text-dark-on-surface-variant" style="font-size: 18px;" aria-hidden="true">expand_less</span>
+          </button>
+          <pre id="uart-terminal-body" class="p-gutter-md font-mono text-mono-sm text-dark-on-surface-variant overflow-x-auto max-h-44 overflow-y-auto leading-relaxed">[00:00.012] rst:0x1 (POWERON_RESET), boot:0x13 (SPI_FAST_FLASH_BOOT)
+[00:00.145] [esp-studio] Loaded 5 C++ modules (Wi-Fi, MQTT, DHT22, Relay, OLED)
+[00:00.418] [wifi] Connected to Lab_IoT_24GHz (RSSI -54 dBm, IP 192.168.1.114)
+[00:00.892] [mqtt] Connected to mqtt://192.168.1.40:1883
+[00:01.204] [dht22] GPIO 4 -&gt; 24.6 C / 48.2% RH
+[00:01.510] [qemu] Virtual boot verified. 0 watchdog faults. Ready to flash.</pre>
+        </div>
+
+        <!-- Prominent Action Bar: Flash to ESP via USB + Download Merged .BIN -->
+        <div class="flex flex-col gap-gutter-sm pt-gutter-xs">
+          <button
+            id="flash-usb-btn"
+            data-component-id="button-with-icon"
+            data-component-type="button"
+            data-component-variant="with-icon"
+            type="button"
+            class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-md bg-dark-primary text-dark-on-primary hover:bg-dark-secondary transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary"
+          >
+            <span class="material-symbols-outlined" style="font-size: 18px;" aria-hidden="true">usb</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">Flash to ESP via USB</span>
+          </button>
+
+          <button
+            id="download-bin-btn"
+            data-component-id="button-secondary-with-icon"
+            data-component-type="button"
+            data-component-variant="secondary"
+            type="button"
+            class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-md bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant hover:border-dark-primary transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary"
+          >
+            <span class="material-symbols-outlined" style="font-size: 18px;" aria-hidden="true">download</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">Download Merged .BIN</span>
+          </button>
+        </div>
+
+      </section>
+
+    </main>
+
+    <!-- Slide-Over Modal: AI Provider Settings -->
+    <div id="ai-settings-backdrop" class="fixed inset-0 z-50 bg-dark-surface-container-lowest/80 flex justify-end">
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ai-settings-title"
+        class="w-full max-w-md bg-dark-surface-container border-l border-dark-outline-variant min-h-screen p-gutter-xl flex flex-col justify-between gap-gutter-lg"
+      >
+        <div class="flex flex-col gap-gutter-lg">
+          <div class="flex items-center justify-between border-b border-dark-outline-variant pb-gutter-md">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-dark-primary" style="font-size: 20px;" aria-hidden="true">settings</span>
+              <h2 id="ai-settings-title" class="font-headline text-headline-md text-dark-on-surface">AI Provider Settings</h2>
+            </div>
+            <button
+              id="close-ai-settings-btn"
+              data-component-id="button-icon"
+              data-component-type="button"
+              data-component-variant="icon"
+              type="button"
+              aria-label="Close AI Provider Settings"
+              class="inline-flex items-center justify-center w-9 h-9 rounded-md bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant hover:border-dark-primary transition-colors duration-state-change"
+            >
+              <span class="material-symbols-outlined" style="font-size: 18px;" aria-hidden="true">close</span>
+            </button>
+          </div>
+
+          <p class="font-body text-body-sm text-dark-on-surface-variant">
+            Configure the LLM endpoint used to translate your Custom AI Behavior Rule into validated C++ firmware logic.
+          </p>
+
+          <div class="flex flex-col gap-gutter-md">
+            <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="flex flex-col gap-gutter-xs">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">Base URL</span>
+              <input
+                id="ai-base-url"
+                type="url"
+                value="https://api.openai.com/v1"
+                class="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-gutter-md py-gutter-sm font-mono text-mono-sm text-dark-on-surface focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none"
+              >
+            </label>
+
+            <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="flex flex-col gap-gutter-xs">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">API Key</span>
+              <input
+                id="ai-api-key"
+                type="password"
+                value="sk-esp-studio-9f4a21c8e7b3"
+                class="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-gutter-md py-gutter-sm font-mono text-mono-sm text-dark-on-surface focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none"
+              >
+            </label>
+
+            <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="flex flex-col gap-gutter-xs">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">Model ID</span>
+              <input
+                id="ai-model-id"
+                type="text"
+                value="gpt-4.1-mini"
+                class="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-gutter-md py-gutter-sm font-mono text-mono-sm text-dark-on-surface focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none"
+              >
+            </label>
+          </div>
+
+          <!-- API Connection Test View -->
+          <div id="test-connection-result" class="rounded-md bg-dark-surface-container-low border border-dark-outline-variant p-gutter-md flex flex-col gap-gutter-sm">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-xs">
+                <span class="material-symbols-outlined text-safe" style="font-size: 18px;" aria-hidden="true">check_circle</span>
+                <span class="font-label text-label-lg text-dark-on-surface">API Connection Test</span>
+              </div>
+              <span class="inline-flex items-center px-gutter-sm py-0.5 rounded bg-safe-container text-on-safe-container font-mono text-mono-sm tabular-nums">200 OK · 142 ms</span>
+            </div>
+
+            <ul class="flex flex-col gap-1.5 border-t border-dark-outline-variant pt-gutter-sm">
+              <li class="flex items-center justify-between gap-gutter-sm">
+                <span class="font-body text-body-sm text-dark-on-surface-variant">TLS &amp; Bearer Auth</span>
+                <span class="font-mono text-mono-sm text-safe">Verified</span>
+              </li>
+              <li class="flex items-center justify-between gap-gutter-sm">
+                <span class="font-body text-body-sm text-dark-on-surface-variant">Model Endpoint</span>
+                <span class="font-mono text-mono-sm text-dark-on-surface">gpt-4.1-mini</span>
+              </li>
+              <li class="flex items-center justify-between gap-gutter-sm">
+                <span class="font-body text-body-sm text-dark-on-surface-variant">ESP-IDF C++ Schema</span>
+                <span class="font-mono text-mono-sm text-safe">Supported</span>
+              </li>
+            </ul>
+
+            <pre class="rounded bg-dark-surface-container-lowest border border-dark-outline-variant p-gutter-sm font-mono text-mono-sm text-dark-on-surface-variant overflow-x-auto">POST /v1/chat/completions -&gt; 200 OK
+{"model":"gpt-4.1-mini","status":"ready","tokens_limit":128000}</pre>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-end gap-gutter-sm pt-gutter-md border-t border-dark-outline-variant">
+          <button
+            id="test-connection-btn"
+            type="button"
+            class="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-md bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant hover:border-dark-primary transition-colors duration-state-change"
+          >
+            <span class="material-symbols-outlined" style="font-size: 18px;" aria-hidden="true">network_check</span>
+            <span class="font-label text-label-lg">Test Connection</span>
+          </button>
+          <button
+            id="save-ai-settings-btn"
+            type="button"
+            class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded-md bg-dark-primary text-dark-on-primary hover:bg-dark-secondary transition-colors duration-state-change"
+          >
+            <span class="font-label text-label-lg">Save Settings</span>
+          </button>
+        </div>
+      </aside>
+    </div>
+
+  </div>
+
+  <script>
+    (function () {
+      const CHIPS = [
+        { id: 'ESP32', name: 'ESP32', flash: '4 MB', flashKB: 4096, baseKB: 920, arch: 'Xtensa LX6', board: 'ESP32-WROOM' },
+        { id: 'ESP32-S3', name: 'ESP32-S3', flash: '8 MB', flashKB: 8192, baseKB: 980, arch: 'Xtensa LX7', board: 'ESP32-S3-DevKitC' },
+        { id: 'ESP32-C3', name: 'ESP32-C3', flash: '4 MB', flashKB: 4096, baseKB: 780, arch: 'RISC-V', board: 'ESP32-C3-DevKitM' },
+        { id: 'ESP32-C6', name: 'ESP32-C6', flash: '4 MB', flashKB: 4096, baseKB: 840, arch: 'RISC-V Wi-Fi 6', board: 'ESP32-C6-DevKitC' },
+        { id: 'ESP32-H2', name: 'ESP32-H2', flash: '4 MB', flashKB: 4096, baseKB: 740, arch: 'RISC-V Zigbee', board: 'ESP32-H2-DevKitM' },
+        { id: 'ESP32-P4', name: 'ESP32-P4', flash: '16 MB', flashKB: 16384, baseKB: 1240, arch: 'RISC-V Dual', board: 'ESP32-P4-EVBoard' },
+        { id: 'ESP8266', name: 'ESP8266', flash: '4 MB', flashKB: 4096, baseKB: 560, arch: 'Xtensa L106', board: 'NodeMCU v3' }
+      ];
+
+      const FEATURES = [
+        { id: 'wifi', name: 'Wi-Fi Manager', category: 'Connectivity', sizeKB: 68, deps: ['NVS', 'LwIP'], gpio: 'Internal RF', safety: 'safe', enabled: true, desc: 'Captive portal fallback and automatic STA reconnect.' },
+        { id: 'mqtt', name: 'MQTT Client', category: 'Connectivity', sizeKB: 45, deps: ['Wi-Fi Manager'], gpio: 'TCP/TLS 1883', safety: 'safe', enabled: true, desc: 'Async pub/sub telemetry client with QoS 1 buffering.' },
+        { id: 'ble', name: 'BLE Beacon', category: 'Connectivity', sizeKB: 112, deps: ['NimBLE'], gpio: 'Internal BLE', safety: 'safe', enabled: false, desc: 'Low-energy iBeacon & Eddystone advertisement broadcaster.' },
+        { id: 'dht22', name: 'DHT22 Sensor', category: 'Sensors', sizeKB: 18, deps: ['GPIO'], gpio: 'GPIO 4', safety: 'safe', enabled: true, desc: 'Single-wire digital temperature & humidity polling.' },
+        { id: 'bme280', name: 'BME280', category: 'Sensors', sizeKB: 24, deps: ['I2C Bus'], gpio: 'GPIO 34 (ADC/In)', safety: 'caution', enabled: false, desc: 'Barometric pressure, temperature, and humidity telemetry.' },
+        { id: 'relay', name: 'Relay Switch', category: 'Actuators', sizeKB: 12, deps: ['GPIO'], gpio: 'GPIO 26', safety: 'safe', enabled: true, desc: 'Active-high optocoupler relay driver with boot-safe pull-down.' },
+        { id: 'oled', name: 'SSD1306 OLED', category: 'Displays & UI', sizeKB: 52, deps: ['I2C Bus'], gpio: 'GPIO 21 / 22', safety: 'safe', enabled: true, desc: '128x64 I2C status display for IP, RSSI, and sensor readouts.' },
+        { id: 'ota', name: 'ArduinoOTA', category: 'System', sizeKB: 64, deps: ['Wi-Fi Manager'], gpio: 'Flash Bank B', safety: 'safe', enabled: false, desc: 'Encrypted over-the-air firmware update server.' },
+        { id: 'neopixel', name: 'NeoPixel RGB', category: 'Actuators', sizeKB: 28, deps: ['RMT / DMA'], gpio: 'GPIO 18', safety: 'safe', enabled: false, desc: 'Hardware RMT-timed WS2812B addressable LED controller.' }
+      ];
+
+      const LEFT_PINS = [
+        { label: '3V3', safety: 'safe', note: 'Power' },
+        { label: 'EN', safety: 'safe', note: 'Reset' },
+        { label: 'GPIO 36', safety: 'caution', note: 'VP In' },
+        { label: 'GPIO 39', safety: 'caution', note: 'VN In' },
+        { label: 'GPIO 34', safety: 'caution', note: 'Input' },
+        { label: 'GPIO 35', safety: 'caution', note: 'Input' },
+        { label: 'GPIO 26', safety: 'safe', note: 'Relay' },
+        { label: 'GPIO 12', safety: 'blocked', note: 'Strap' }
+      ];
+
+      const RIGHT_PINS = [
+        { label: 'GND', safety: 'safe', note: 'Ground' },
+        { label: 'GPIO 22', safety: 'safe', note: 'SCL' },
+        { label: 'GPIO 21', safety: 'safe', note: 'SDA' },
+        { label: 'GPIO 18', safety: 'safe', note: 'RMT' },
+        { label: 'GPIO 4', safety: 'safe', note: 'DHT22' },
+        { label: 'GPIO 2', safety: 'blocked', note: 'Strap' },
+        { label: 'GPIO 15', safety: 'blocked', note: 'Strap' },
+        { label: 'GPIO 0', safety: 'blocked', note: 'Boot' }
+      ];
+
+      let activeChip = CHIPS[0];
+      let activeCategory = 'All';
+      let searchQuery = '';
+
+      function safetyClasses(safety) {
+        if (safety === 'caution') return { pill: 'bg-caution-container text-on-caution-container', dot: 'bg-caution', label: 'Input-Only' };
+        if (safety === 'blocked') return { pill: 'bg-blocked-container text-on-blocked-container', dot: 'bg-blocked', label: 'Strapping' };
+        return { pill: 'bg-safe-container text-on-safe-container', dot: 'bg-safe', label: 'Safe GPIO' };
+      }
+
+      function renderChipOptions() {
+        const container = document.getElementById('chip-options-list');
+        container.innerHTML = CHIPS.map(chip => {
+          const isSelected = chip.id === activeChip.id;
+          return `
+            <button type="button" data-chip-id="${chip.id}" role="option" aria-selected="${isSelected}"
+              class="w-full flex items-center justify-between gap-gutter-sm px-gutter-sm py-gutter-sm rounded-md text-left transition-colors duration-state-change ${isSelected ? 'bg-dark-surface-container-high border border-dark-primary' : 'hover:bg-dark-surface-container-high border border-transparent'}">
+              <span class="font-mono text-mono-md text-dark-on-surface">${chip.name}</span>
+              <div class="flex items-center gap-gutter-xs">
+                <span class="px-gutter-sm py-0.5 rounded bg-dark-secondary-container text-dark-on-secondary-container font-mono text-mono-sm">${chip.flash}</span>
+                <span class="px-gutter-sm py-0.5 rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface-variant font-mono text-mono-sm">${chip.arch}</span>
+              </div>
+            </button>
+          `;
+        }).join('');
+
+        container.querySelectorAll('button[data-chip-id]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            activeChip = CHIPS.find(c => c.id === btn.dataset.chipId) || CHIPS[0];
+            document.getElementById('selected-chip-name').textContent = activeChip.name;
+            document.getElementById('selected-chip-flash').textContent = activeChip.flash;
+            document.getElementById('selected-chip-arch').textContent = activeChip.arch;
+            document.getElementById('pinout-chip-badge').textContent = activeChip.board;
+            document.getElementById('board-diagram-chip').textContent = activeChip.name;
+            document.getElementById('chip-dropdown').hidden = true;
+            document.getElementById('chip-selector-btn').setAttribute('aria-expanded', 'false');
+            renderChipOptions();
+            renderRecipe();
+          });
+        });
+      }
+
+      function renderBoardPins() {
+        const renderSide = (pins, alignRight) => pins.map(pin => {
+          const s = safetyClasses(pin.safety);
+          return `
+            <div class="flex items-center ${alignRight ? 'justify-end' : 'justify-start'} gap-1.5 px-1.5 py-1 rounded bg-dark-surface-container border border-dark-outline-variant">
+              ${!alignRight ? `<span class="w-2 h-2 rounded-full ${s.dot} shrink-0" aria-hidden="true"></span>` : ''}
+              <span class="font-mono text-mono-sm text-dark-on-surface truncate">${pin.label}</span>
+              ${alignRight ? `<span class="w-2 h-2 rounded-full ${s.dot} shrink-0" aria-hidden="true"></span>` : ''}
+            </div>
+          `;
+        }).join('');
+
+        document.getElementById('board-left-pins').innerHTML = renderSide(LEFT_PINS, false);
+        document.getElementById('board-right-pins').innerHTML = renderSide(RIGHT_PINS, true);
+      }
+
+      function renderFeatures() {
+        const list = document.getElementById('feature-cards-list');
+        const filtered = FEATURES.filter(f => {
+          const catMatch = activeCategory === 'All' || f.category === activeCategory;
+          const q = searchQuery.trim().toLowerCase();
+          const qMatch = !q || f.name.toLowerCase().includes(q) || f.desc.toLowerCase().includes(q) || f.deps.some(d => d.toLowerCase().includes(q));
+          return catMatch && qMatch;
+        });
+
+        list.innerHTML = filtered.map(f => {
+          const toggleBg = f.enabled ? 'bg-dark-primary border-dark-primary' : 'bg-dark-surface-variant border-dark-outline-variant';
+          const thumbPos = f.enabled ? 'translate-x-4 bg-dark-on-primary' : 'translate-x-0.5 bg-dark-on-surface-variant';
+          const cardBorder = f.enabled ? 'border-dark-primary' : 'border-dark-outline-variant';
+          return `
+            <article
+              data-component-id="card-interactive-2"
+              data-component-type="card"
+              data-component-variant="interactive"
+              class="bg-dark-surface-container-high border ${cardBorder} rounded-md p-gutter-md flex flex-col gap-gutter-sm transition-colors duration-state-change ease-state-change"
+            >
+              <div class="flex items-start justify-between gap-gutter-sm">
+                <div class="flex flex-col gap-0.5">
+                  <h3 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-dark-on-surface">${f.name}</h3>
+                  <p data-design-text-token="body-sm" class="font-body text-body-sm text-dark-on-surface-variant">${f.desc}</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked="${f.enabled}"
+                  aria-label="Toggle ${f.name}"
+                  data-feature-toggle="${f.id}"
+                  data-component-id="toggle-standard"
+                  data-component-type="toggle"
+                  data-component-variant="standard"
+                  class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border ${toggleBg} transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary"
+                >
+                  <span class="pointer-events-none inline-block h-3.5 w-3.5 ${thumbPos} rounded-full transition-transform duration-state-change ease-state-change"></span>
+                </button>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span data-component-id="badge-status" data-component-type="badge" data-component-variant="status" class="inline-flex items-center px-gutter-sm py-0.5 rounded bg-dark-secondary-container text-dark-on-secondary-container font-mono text-mono-sm tabular-nums">+${f.sizeKB} KB</span>
+                ${f.deps.map(d => `<span class="inline-flex items-center px-gutter-sm py-0.5 rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface-variant font-mono text-mono-sm">${d}</span>`).join('')}
+              </div>
+            </article>
+          `;
+        }).join('');
+
+        list.querySelectorAll('button[data-feature-toggle]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const feat = FEATURES.find(item => item.id === btn.dataset.featureToggle);
+            if (feat) {
+              feat.enabled = !feat.enabled;
+              renderFeatures();
+              renderPinTable();
+              renderRecipe();
+            }
+          });
+        });
+      }
+
+      function renderPinTable() {
+        const enabled = FEATURES.filter(f => f.enabled);
+        document.getElementById('enabled-count-badge').textContent = `${enabled.length} active`;
+        const tbody = document.getElementById('pin-assignment-tbody');
+        tbody.innerHTML = enabled.map(f => {
+          const s = safetyClasses(f.safety);
+          return `
+            <tr>
+              <td class="px-gutter-sm py-1.5 font-body text-body-sm text-dark-on-surface">${f.name}</td>
+              <td class="px-gutter-sm py-1.5 font-mono text-mono-sm text-dark-on-surface">${f.gpio}</td>
+              <td class="px-gutter-sm py-1.5">
+                <span class="inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded ${s.pill} font-label text-label-sm">
+                  <span class="w-1.5 h-1.5 rounded-full ${s.dot}" aria-hidden="true"></span>
+                  <span>${s.label}</span>
+                </span>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      }
+
+      function renderRecipe() {
+        const enabled = FEATURES.filter(f => f.enabled);
+        const modSum = enabled.reduce((acc, f) => acc + f.sizeKB, 0);
+        const totalKB = activeChip.baseKB + modSum;
+        const pct = Math.min(100, ((totalKB / activeChip.flashKB) * 100)).toFixed(1);
+
+        document.getElementById('recipe-target-subtitle').textContent = `${activeChip.name} · ${activeChip.flash} Partition`;
+        document.getElementById('recipe-module-count').textContent = `${enabled.length} modules`;
+        document.getElementById('flash-usage-label').textContent = `${totalKB.toLocaleString()} KB / ${activeChip.flashKB.toLocaleString()} KB (${pct}%)`;
+        document.getElementById('flash-usage-bar').style.width = `${pct}%`;
+
+        document.getElementById('recipe-modules-list').innerHTML = enabled.map(f => `
+          <span class="inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded bg-dark-surface-container-lowest border border-dark-outline-variant font-mono text-mono-sm text-dark-on-surface">
+            <span>${f.name}</span>
+          </span>
+        `).join('');
+      }
+
+      // Chip dropdown toggle
+      const chipBtn = document.getElementById('chip-selector-btn');
+      const chipDropdown = document.getElementById('chip-dropdown');
+      chipBtn.addEventListener('click', () => {
+        const open = chipDropdown.hidden;
+        chipDropdown.hidden = !open;
+        chipBtn.setAttribute('aria-expanded', String(open));
+      });
+
+      // Category filter pills
+      document.querySelectorAll('.category-pill').forEach(pill => {
+        pill.addEventListener('click', () => {
+          activeCategory = pill.dataset.category;
+          document.querySelectorAll('.category-pill').forEach(p => {
+            const active = p.dataset.category === activeCategory;
+            p.className = active
+              ? 'category-pill px-gutter-sm py-1 rounded-full bg-dark-primary text-dark-on-primary font-label text-label-sm transition-colors duration-state-change'
+              : 'category-pill px-gutter-sm py-1 rounded-full bg-dark-surface-container-high text-dark-on-surface-variant border border-dark-outline-variant hover:text-dark-on-surface font-label text-label-sm transition-colors duration-state-change';
+          });
+          renderFeatures();
+        });
+      });
+
+      // Search filter
+      document.getElementById('feature-search-input').addEventListener('input', e => {
+        searchQuery = e.target.value;
+        renderFeatures();
+      });
+
+      // Collapsible terminal
+      const termBtn = document.getElementById('toggle-terminal-btn');
+      const termBody = document.getElementById('uart-terminal-body');
+      const termChevron = document.getElementById('terminal-chevron');
+      termBtn.addEventListener('click', () => {
+        const isHidden = termBody.hidden;
+        termBody.hidden = !isHidden;
+        termBtn.setAttribute('aria-expanded', String(isHidden));
+        termChevron.textContent = isHidden ? 'expand_less' : 'expand_more';
+      });
+
+      // AI Provider Settings slide-over modal
+      const aiBackdrop = document.getElementById('ai-settings-backdrop');
+      document.getElementById('open-ai-settings-btn').addEventListener('click', () => { aiBackdrop.hidden = false; });
+      document.getElementById('close-ai-settings-btn').addEventListener('click', () => { aiBackdrop.hidden = true; });
+      document.getElementById('save-ai-settings-btn').addEventListener('click', () => { aiBackdrop.hidden = true; });
+      document.getElementById('test-connection-btn').addEventListener('click', () => {
+        document.getElementById('test-connection-result').hidden = false;
+      });
+
+      // Build simulation feedback
+      document.getElementById('build-firmware-btn').addEventListener('click', () => {
+        const ssid = document.getElementById('wifi-ssid-input').value || 'Lab_IoT_24GHz';
+        const broker = document.getElementById('mqtt-broker-input').value || 'mqtt://192.168.1.40:1883';
+        const enabled = FEATURES.filter(f => f.enabled).map(f => f.name).join(', ');
+        termBody.hidden = false;
+        termBody.textContent = `[00:00.010] rst:0x1 (POWERON_RESET), target=${activeChip.name}\n[00:00.132] [esp-studio] Merged: ${enabled}\n[00:00.405] [wifi] Connected to ${ssid} (IP 192.168.1.114)\n[00:00.880] [mqtt] Connected to ${broker}\n[00:01.490] [qemu] Virtual boot verified. 0 watchdog faults. .BIN ready.`;
+      });
+
+      // Initial render
+      renderChipOptions();
+      renderBoardPins();
+      renderFeatures();
+      renderPinTable();
+      renderRecipe();
+    })();
+  </script>
+</body>
+</html>
