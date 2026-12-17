@@ -328,7 +328,62 @@ def test_ai_validate_and_build_endpoint_flow(monkeypatch):
     assert body["manifest_url"] == f"/api/manifest/{'0' * 32}.json"
     assert body["bin_url"] == f"/api/bin/{'0' * 32}.bin"
     assert [s["id"] for s in body["stages"]] == ["validate", "compile", "boot", "flash"]
+    assert [s["label"] for s in body["stages"]] == [
+        "AI Rule Validation",
+        "PlatformIO Compile",
+        "QEMU Simulation Boot Test",
+        "Ready to Flash",
+    ]
     assert any("All rules satisfied" in line for line in body["stages"][0]["log"])
+
+
+def test_simulate_in_qemu_standalone_merges_4mb_flash_and_detects_panics(monkeypatch, tmp_path):
+    sample_bin = compiler.OUTPUT_DIR / "827f7c57e04c4ca0afe7a3719fc51eae.bin"
+    sample_boot = compiler.OUTPUT_DIR / "827f7c57e04c4ca0afe7a3719fc51eae.bootloader.bin"
+    sample_parts = compiler.OUTPUT_DIR / "827f7c57e04c4ca0afe7a3719fc51eae.partitions.bin"
+    if not (sample_bin.is_file() and sample_boot.is_file() and sample_parts.is_file()):
+        pytest.skip("sample compiled artifacts not present")
+
+    build_dir = tmp_path / ".pio" / "build" / "esp32dev"
+    build_dir.mkdir(parents=True)
+    (build_dir / "firmware.bin").write_bytes(sample_bin.read_bytes())
+    (build_dir / "bootloader.bin").write_bytes(sample_boot.read_bytes())
+    (build_dir / "partitions.bin").write_bytes(sample_parts.read_bytes())
+
+    monkeypatch.setattr(
+        sim_verify,
+        "run_static_check",
+        lambda pdir, env: sim_verify.CheckResult("PlatformIO static check", "passed", "0 errors", []),
+    )
+    seen = {}
+
+    def fake_boot_file(chip_family, flash_path, timeout=sim_verify.BOOT_TIMEOUT):
+        seen["chip_family"] = chip_family
+        seen["flash_size"] = flash_path.stat().st_size
+        seen["flash_name"] = flash_path.name
+        return sim_verify.CheckResult(
+            "Simulation boot test",
+            "passed",
+            "ESP32 booted in QEMU: banner and setup() completed.",
+            ["=== firmware_core boot ==="],
+            uart="=== firmware_core boot ===\n=== setup complete ===\n",
+        )
+
+    monkeypatch.setattr(sim_verify, "boot_test_file", fake_boot_file)
+
+    res = compiler.simulate_in_qemu(tmp_path, "esp32dev", "ESP32")
+    assert res["ok"] is True
+    assert res["status"] == "passed"
+    assert seen == {
+        "chip_family": "ESP32",
+        "flash_size": 4 * 1024 * 1024,
+        "flash_name": "qemu_flash.bin",
+    }
+
+    # Verify Guru Meditation / Backtrace / invalid header all fail in _judge_boot
+    for bad in ("Guru Meditation Error: Core 0", "Backtrace: 0x40081", "invalid header: 0xffffffff"):
+        verdict = sim_verify._judge_boot(bad, "ESP32")
+        assert verdict.status == "failed"
 
 
 def test_sim_verify_fallback_without_qemu(monkeypatch, tmp_path):
