@@ -82,8 +82,10 @@ BUILD_TIMEOUT_SECONDS = int(os.environ.get("PIO_BUILD_TIMEOUT", "1200"))
 PIO_ARGV = [sys.executable, "-m", "platformio", "run"]
 
 MAX_PIO_LOG_CHARS = 4096
-MAX_FEATURES = 8
-MAX_CONFIG_FIELDS = 24
+# The catalog has 20 features across 5 categories; a "kitchen sink" build that
+# exercises most of them must not be rejected for length alone.
+MAX_FEATURES = 24
+MAX_CONFIG_FIELDS = 48
 
 # esp-web-tools flash offsets. The ESP32 application image starts after the
 # bootloader (0x1000) and partition table (0x8000); the ESP8266 image is
@@ -98,6 +100,8 @@ FLASH_OFFSETS = {
     "ESP32-C3": 0x10000,
     "ESP32-C5": 0x10000,
     "ESP32-C6": 0x10000,
+    "ESP32-H2": 0x10000,
+    "ESP32-P4": 0x10000,
     "ESP8266": 0x0,
 }
 
@@ -307,6 +311,15 @@ _RE_MQTT_TOPIC = re.compile(r"[A-Za-z0-9_+#/\-]{1,128}")
 # Hostname for OTA: DNS label rules, stricter than _RE_SAFE_TEXT.
 _RE_OTA_HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?")
 
+# http(s) URL for the webhook. Scheme is restricted to http/https so a value
+# cannot smuggle "file://", "gopher://" or a bare path into the firmware.
+_RE_URL = re.compile(
+    r"https?://[A-Za-z0-9.\-]{1,253}(?::\d{1,5})?(?:/[A-Za-z0-9._~/\-]{0,128})?"
+)
+
+# WebSocket path: leading slash, unreserved characters only.
+_RE_URL_PATH = re.compile(r"/[A-Za-z0-9._~/\-]{0,127}")
+
 
 def _require_str(value: Any, field: str) -> str:
     """Reject non-strings. Never coerce with str(), which would defeat the
@@ -449,6 +462,58 @@ _CONFIG_RULES: Dict[str, Tuple[str, Any]] = {
     "ota_hostname": ("OTA_HOSTNAME", lambda v, b: cpp_escape(_full_match(_RE_OTA_HOST, v, "ota_hostname"))),
     "ota_password": ("OTA_PASSWORD", lambda v, b: cpp_escape(_full_match(_RE_WIFI_PASS, v, "ota_password"))),
     "ota_port": ("OTA_PORT", lambda v, b: str(_port(v, "ota_port"))),
+
+    # --- Connectivity ------------------------------------------------------ #
+    # BLE advertisement name: same character set as an SSID, 1..29 bytes so it
+    # always fits a legacy advertising PDU alongside the flags + mfg data.
+    "ble_name": ("BLE_NAME", lambda v, b: cpp_escape(_full_match(_RE_SSID, v, "ble_name"))),
+    "ble_manufacturer_id": ("BLE_MANUFACTURER_ID", lambda v, b: _hex_word(v, "ble_manufacturer_id")),
+    "esp_now_channel": ("ESP_NOW_CHANNEL", lambda v, b: str(_bounded_int(v, "esp_now_channel", 1, 13))),
+    "esp_now_peer_mac": ("ESP_NOW_PEER_MAC", lambda v, b: _mac_bytes(v, "esp_now_peer_mac")),
+    "portal_ssid": ("PORTAL_SSID", lambda v, b: cpp_escape(_full_match(_RE_SSID, v, "portal_ssid"))),
+    "portal_password": ("PORTAL_PASSWORD", lambda v, b: cpp_escape(_full_match(_RE_WIFI_PASS, v, "portal_password"))),
+
+    # --- Telemetry --------------------------------------------------------- #
+    "webhook_url": ("WEBHOOK_URL", lambda v, b: cpp_escape(_full_match(_RE_URL, v, "webhook_url"))),
+    "webhook_interval_ms": ("WEBHOOK_INTERVAL_MS", lambda v, b: f"{_bounded_int(v, 'webhook_interval_ms', 1000, 3600000)}UL"),
+    "ws_host": ("WS_HOST", lambda v, b: cpp_escape(validate_host_or_ip(_require_str(v, "ws_host")))),
+    "ws_port": ("WS_PORT", lambda v, b: str(_port(v, "ws_port"))),
+    "ws_path": ("WS_PATH", lambda v, b: cpp_escape(_full_match(_RE_URL_PATH, v, "ws_path"))),
+
+    # --- Sensors ----------------------------------------------------------- #
+    "bme_sda": ("BME_SDA", lambda v, b: str(validate_gpio(v, b, "bme_sda"))),
+    "bme_scl": ("BME_SCL", lambda v, b: str(validate_gpio(v, b, "bme_scl"))),
+    "bme_addr": ("BME_ADDR", lambda v, b: _hex_byte(v, "bme_addr")),
+    "mpu_sda": ("MPU_SDA", lambda v, b: str(validate_gpio(v, b, "mpu_sda"))),
+    "mpu_scl": ("MPU_SCL", lambda v, b: str(validate_gpio(v, b, "mpu_scl"))),
+    "mpu_addr": ("MPU_ADDR", lambda v, b: _hex_byte(v, "mpu_addr")),
+    "ultrasonic_trig_pin": ("ULTRASONIC_TRIG_PIN", lambda v, b: str(validate_output_gpio(v, b, "ultrasonic_trig_pin"))),
+    "ultrasonic_echo_pin": ("ULTRASONIC_ECHO_PIN", lambda v, b: str(validate_gpio(v, b, "ultrasonic_echo_pin"))),
+    "ultrasonic_max_cm": ("ULTRASONIC_MAX_CM", lambda v, b: str(_bounded_int(v, "ultrasonic_max_cm", 2, 400))),
+
+    # --- Actuators & UI ---------------------------------------------------- #
+    "servo_pin": ("SERVO_PIN", lambda v, b: str(validate_output_gpio(v, b, "servo_pin"))),
+    "servo_min_us": ("SERVO_MIN_US", lambda v, b: str(_bounded_int(v, "servo_min_us", 500, 1500))),
+    "servo_max_us": ("SERVO_MAX_US", lambda v, b: str(_bounded_int(v, "servo_max_us", 1500, 2500))),
+    "servo_default_deg": ("SERVO_DEFAULT_DEG", lambda v, b: str(_bounded_int(v, "servo_default_deg", 0, 180))),
+    "neopixel_pin": ("NEOPIXEL_PIN", lambda v, b: str(validate_output_gpio(v, b, "neopixel_pin"))),
+    "neopixel_count": ("NEOPIXEL_COUNT", lambda v, b: str(_bounded_int(v, "neopixel_count", 1, 300))),
+    "neopixel_brightness": ("NEOPIXEL_BRIGHTNESS", lambda v, b: str(_bounded_int(v, "neopixel_brightness", 1, 255))),
+    "tft_cs_pin": ("TFT_CS_PIN", lambda v, b: str(validate_output_gpio(v, b, "tft_cs_pin"))),
+    "tft_dc_pin": ("TFT_DC_PIN", lambda v, b: str(validate_output_gpio(v, b, "tft_dc_pin"))),
+    "tft_rst_pin": ("TFT_RST_PIN", lambda v, b: str(validate_output_gpio(v, b, "tft_rst_pin"))),
+    "tft_sck_pin": ("TFT_SCK_PIN", lambda v, b: str(validate_output_gpio(v, b, "tft_sck_pin"))),
+    "tft_mosi_pin": ("TFT_MOSI_PIN", lambda v, b: str(validate_output_gpio(v, b, "tft_mosi_pin"))),
+    "tft_bl_pin": ("TFT_BL_PIN", lambda v, b: str(validate_output_gpio(v, b, "tft_bl_pin"))),
+
+    # --- System ------------------------------------------------------------ #
+    "deep_sleep_seconds": ("DEEP_SLEEP_SECONDS", lambda v, b: f"{_bounded_int(v, 'deep_sleep_seconds', 1, 4294967)}ULL"),
+    "deep_sleep_wake_pin": ("DEEP_SLEEP_WAKE_PIN", lambda v, b: str(validate_gpio(v, b, "deep_sleep_wake_pin"))),
+    "sd_cs_pin": ("SD_CS_PIN", lambda v, b: str(validate_output_gpio(v, b, "sd_cs_pin"))),
+    "sd_sck_pin": ("SD_SCK_PIN", lambda v, b: str(validate_output_gpio(v, b, "sd_sck_pin"))),
+    "sd_miso_pin": ("SD_MISO_PIN", lambda v, b: str(validate_gpio(v, b, "sd_miso_pin"))),
+    "sd_mosi_pin": ("SD_MOSI_PIN", lambda v, b: str(validate_output_gpio(v, b, "sd_mosi_pin"))),
+    "sd_log_interval_ms": ("SD_LOG_INTERVAL_MS", lambda v, b: f"{_bounded_int(v, 'sd_log_interval_ms', 1000, 3600000)}UL"),
 }
 
 
@@ -477,6 +542,36 @@ def _hex_byte(value: Any, field: str) -> str:
     if not 0 <= number <= 255:
         raise ValueError(f"{field}: must be between 0 and 255")
     return f"0x{number:02X}"
+
+
+def _hex_word(value: Any, field: str) -> str:
+    """Accept an int 0..0xFFFF or a "0x1234" string; emit a canonical literal.
+
+    Used for the BLE manufacturer id, which the advertisement carries as a
+    little-endian uint16.
+    """
+    if isinstance(value, bool):
+        raise ValueError(f"{field}: expected a 16-bit value")
+    if isinstance(value, int):
+        number = value
+    elif isinstance(value, str) and re.fullmatch(r"0[xX][0-9A-Fa-f]{1,4}", value):
+        number = int(value, 16)
+    else:
+        raise ValueError(f"{field}: expected an int or a 0xNNNN hex string")
+    if not 0 <= number <= 0xFFFF:
+        raise ValueError(f"{field}: must be between 0 and 0xFFFF")
+    return f"0x{number:04X}"
+
+
+def _mac_bytes(value: Any, field: str) -> str:
+    """Render a MAC as a C++ brace-initialiser of six bytes.
+
+    Emitted as {0xAA, 0xBB, ...} so esp_now_mod.h can assign it to a
+    uint8_t[6] directly without parsing a string at run time.
+    """
+    canonical = validate_mac(_require_str(value, field))
+    octets = canonical.split(":")
+    return "{" + ", ".join(f"0x{o.upper()}" for o in octets) + "}"
 
 
 def _flag(value: Any, field: str) -> str:
@@ -658,10 +753,11 @@ def resolve_request(req: BuildRequest, catalog: Dict[str, Any]) -> ResolvedBuild
         except ValueError as exc:
             errors[key] = str(exc)
             continue
-        # A false boolean flag must not emit a #define at all.
-        if key in ("relay_active_low", "relay_default_on") and rendered == "":
-            if raw is False:
-                continue
+        # A boolean flag renders to "" ; emit a #define only when true, so a
+        # `relay_active_low: false` request does not leave a defined macro that
+        # relay_mod.h would read as "active low".
+        if rendered == "" and raw is False:
+            continue
         defines.append((macro, rendered))
 
     if errors:
