@@ -17,6 +17,7 @@
 #else
 
   #include <Adafruit_NeoPixel.h>
+  #include "device_state.h"
 
   #ifndef NEOPIXEL_PIN
     #error "neopixel_mod.h: NEOPIXEL_PIN is not defined in user_config.h"
@@ -57,8 +58,16 @@
       Serial.println(NEOPIXEL_BRIGHTNESS);
     }
 
-    // Call from loop(). The strip latches; no refresh needed.
-    inline void loop() {}
+    // Call from loop(). Mirrors status_r/g/b from DeviceState on change.
+    inline void loop() {
+      if (!ready()) return;
+      device_state::DeviceState &st = device_state::state();
+      if (st.status_led_dirty) {
+        st.status_led_dirty = false;
+        strip().setPixelColor(0, strip().Color(st.status_r, st.status_g, st.status_b));
+        strip().show();
+      }
+    }
 
     inline void set_pixel(uint16_t index, uint8_t r, uint8_t g, uint8_t b) {
       if (!ready() || index >= strip().numPixels()) return;
