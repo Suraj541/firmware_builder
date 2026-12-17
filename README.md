@@ -9,7 +9,7 @@ Web-based custom firmware generator and browser USB flasher for **ESP32** and **
 - **Browser USB Flashing:** Flash compiled firmware directly from Chrome/Edge via **ESP Web Tools** (Web Serial API).
 
 ## Project Structure
-- frontend/ — Next.js + Tailwind CSS + ESP Web Tools UI
-- backend/ — FastAPI + PlatformIO native compiler service
-- firmware_core/ — Modular #ifdef C++ firmware templates
-- features_catalog.json — Board pinouts, feature flags, and library dependencies
+frontend/ — Next.js + Tailwind CSS + ESP Web Tools UI
+backend/ — FastAPI + PlatformIO native compiler service
+firmware_core/ — Modular #ifdef C++ firmware templates
+features_catalog.json — Board pinouts, feature flags, and library dependencies
