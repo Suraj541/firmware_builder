@@ -1,0 +1,8 @@
+In file included from C:\Users\suraj\AppData\Local\Arduino15\packages\esp32\tools\esp32-libs\4.0.0\include\freertos\config\include\freertos/FreeRTOSConfig.h:62,
+                 from C:\Users\suraj\AppData\Local\Arduino15\packages\esp32\tools\esp32-libs\4.0.0\include\freertos\FreeRTOS-Kernel\include/freertos/FreeRTOS.h:63,
+                 from C:\Users\suraj\AppData\Local\Arduino15\packages\esp32\hardware\esp32\4.0.0\cores\esp32/Arduino.h:33,
+                 from C:\Users\suraj\Desktop\firmware\firmware_core\src\main.cpp:8:
+C:\Users\suraj\AppData\Local\Arduino15\packages\esp32\tools\esp32-libs\4.0.0\include\freertos\config\xtensa\include/freertos/FreeRTOSConfig_arch.h:14:10: fatal error: xtensa_config.h: No such file or directory
+   14 | #include "xtensa_config.h"
+      |          ^~~~~~~~~~~~~~~~~
+compilation terminated.
