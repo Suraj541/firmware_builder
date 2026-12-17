@@ -48,12 +48,28 @@ _BASE_FOOTPRINT_BYTES: Dict[str, int] = {
 _DEFAULT_ESP32_BASE_BYTES = 290_000
 _WIFI_STACK_BYTES = 657_000
 _WIFI_STACK_FEATURES = frozenset(
-    {"wifi", "captive_portal", "mqtt", "http_webhook", "websocket", "ota", "esp_now"}
+    {
+        "wifi",
+        "captive_portal",
+        "mqtt",
+        "http_webhook",
+        "websocket",
+        "ota",
+        "esp_now",
+        "espnow_mesh",
+        "net_scanner",
+        "web_portal",
+    }
 )
+_BLE_STACK_BYTES = 480_000
+_BLE_STACK_FEATURES = frozenset({"ble_beacon", "net_scanner"})
 _FEATURE_FOOTPRINT_BYTES: Dict[str, int] = {
     "wifi": 0,          # accounted for once in _WIFI_STACK_BYTES
-    "ble_beacon": 480_000,
+    "ble_beacon": 12_000,   # radio stack counted once in _BLE_STACK_BYTES
     "esp_now": 15_000,
+    "espnow_mesh": 18_000,
+    "net_scanner": 24_000,  # BLE/Wi-Fi base stacks shared above
+    "lora_radio": 72_000,
     "captive_portal": 65_000,
     "mqtt": 20_000,
     "http_webhook": 45_000,
@@ -67,14 +83,21 @@ _FEATURE_FOOTPRINT_BYTES: Dict[str, int] = {
     "neopixel": 10_000,
     "oled": 37_000,
     "tft": 48_000,
+    "m5_unified": 165_000,
+    "ir_remote": 48_000,
     "ota": 78_000,
+    "web_portal": 95_000,
     "deep_sleep": 6_000,
     "sd_logger": 35_000,
 }
 
 # Secrets that must be redacted from any LLM-bound payload or header repr.
-_SENSITIVE_CONFIG_KEYS = frozenset({"wifi_pass", "ota_password", "portal_password"})
-_SENSITIVE_MACROS = frozenset({"WIFI_PASS", "OTA_PASSWORD", "PORTAL_PASSWORD"})
+_SENSITIVE_CONFIG_KEYS = frozenset(
+    {"wifi_pass", "ota_password", "portal_password", "web_portal_ap_pass"}
+)
+_SENSITIVE_MACROS = frozenset(
+    {"WIFI_PASS", "OTA_PASSWORD", "PORTAL_PASSWORD", "WEB_PORTAL_AP_PASS"}
+)
 
 SUPPORTED_PROVIDERS = frozenset(
     {"openrouter", "anthropic", "openai-compatible", "openai", "ollama"}
@@ -256,7 +279,13 @@ def estimate_firmware_bytes(chip_family: str, feature_ids: List[str]) -> int:
     """Conservative flash usage estimate to catch obvious overflow pre-compile."""
     base = _BASE_FOOTPRINT_BYTES.get(chip_family, _DEFAULT_ESP32_BASE_BYTES)
     wifi_cost = _WIFI_STACK_BYTES if any(f in _WIFI_STACK_FEATURES for f in feature_ids) else 0
-    return base + wifi_cost + sum(_FEATURE_FOOTPRINT_BYTES.get(fid, 16_000) for fid in feature_ids)
+    ble_cost = _BLE_STACK_BYTES if any(f in _BLE_STACK_FEATURES for f in feature_ids) else 0
+    return (
+        base
+        + wifi_cost
+        + ble_cost
+        + sum(_FEATURE_FOOTPRINT_BYTES.get(fid, 16_000) for fid in feature_ids)
+    )
 
 
 def check_pin_conflicts(
@@ -623,6 +652,58 @@ def _post_json_no_redirect(
     return json.loads(raw.decode("utf-8", errors="replace"))
 
 
+def post_ai_chat(
+    creds: AiCredentials,
+    system_prompt: str,
+    user_content: str,
+    *,
+    max_tokens: int = 512,
+) -> str:
+    """Invoke the configured AI provider with SSRF/redirect protection and return raw text."""
+    if creds.provider == "anthropic":
+        url = f"{creds.base_url}/messages"
+        headers = {
+            "Content-Type": "application/json",
+            "x-api-key": creds.api_key,
+            "anthropic-version": "2023-06-01",
+        }
+        payload = {
+            "model": creds.model,
+            "max_tokens": max_tokens,
+            "temperature": 0,
+            "system": system_prompt,
+            "messages": [{"role": "user", "content": user_content}],
+        }
+        response_data = _post_json_no_redirect(url, headers, payload)
+        blocks = response_data.get("content") or []
+        return "".join(
+            str(b.get("text", ""))
+            for b in blocks
+            if isinstance(b, dict) and b.get("type") == "text"
+        )
+
+    # OpenRouter, OpenAI-compatible, and Ollama all use /chat/completions.
+    url = f"{creds.base_url}/chat/completions"
+    headers = {"Content-Type": "application/json"}
+    if creds.api_key:
+        headers["Authorization"] = f"Bearer {creds.api_key}"
+    payload = {
+        "model": creds.model,
+        "temperature": 0,
+        "max_tokens": max_tokens,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_content},
+        ],
+    }
+    response_data = _post_json_no_redirect(url, headers, payload)
+    choices = response_data.get("choices") or []
+    if not choices or not isinstance(choices[0], dict):
+        raise ValueError("AI provider response missing choices")
+    msg = choices[0].get("message") or {}
+    return str(msg.get("content") or "")
+
+
 def call_ai_reviewer(
     creds: AiCredentials,
     board: Dict[str, Any],
@@ -643,45 +724,5 @@ def call_ai_reviewer(
         platformio_ini=platformio_ini,
         custom_rule_prompt=custom_rule_prompt,
     )
-
-    if creds.provider == "anthropic":
-        url = f"{creds.base_url}/messages"
-        headers = {
-            "Content-Type": "application/json",
-            "x-api-key": creds.api_key,
-            "anthropic-version": "2023-06-01",
-        }
-        payload = {
-            "model": creds.model,
-            "max_tokens": 512,
-            "temperature": 0,
-            "system": system_prompt,
-            "messages": [{"role": "user", "content": user_content}],
-        }
-        response_data = _post_json_no_redirect(url, headers, payload)
-        blocks = response_data.get("content") or []
-        text = "".join(
-            str(b.get("text", "")) for b in blocks if isinstance(b, dict) and b.get("type") == "text"
-        )
-        return _extract_json_verdict(text)
-
-    # OpenRouter, OpenAI-compatible, and Ollama all use /chat/completions.
-    url = f"{creds.base_url}/chat/completions"
-    headers = {"Content-Type": "application/json"}
-    if creds.api_key:
-        headers["Authorization"] = f"Bearer {creds.api_key}"
-    payload = {
-        "model": creds.model,
-        "temperature": 0,
-        "max_tokens": 512,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_content},
-        ],
-    }
-    response_data = _post_json_no_redirect(url, headers, payload)
-    choices = response_data.get("choices") or []
-    if not choices or not isinstance(choices[0], dict):
-        raise ValueError("AI provider response missing choices")
-    msg = choices[0].get("message") or {}
-    return _extract_json_verdict(str(msg.get("content") or ""))
+    text = post_ai_chat(creds, system_prompt, user_content, max_tokens=512)
+    return _extract_json_verdict(text)
