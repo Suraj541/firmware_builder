@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Component Library &amp; Custom Module Marketplace — ESP Firmware Studio</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../../tailwind.config.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Mulish:wght@600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Spline+Sans+Mono:wght@500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-dark-background text-dark-on-background font-body antialiased">
+
+  <div class="min-h-screen flex flex-col bg-dark-background">
+
+    <!-- Shared Top Navigation Bar (Catalog Tab Active) -->
+    <header class="sticky top-0 z-30 bg-dark-surface-container-low border-b border-dark-outline-variant px-gutter-lg py-gutter-md">
+      <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-md">
+          <div class="w-10 h-10 rounded-md bg-dark-primary-container flex items-center justify-center text-dark-on-primary-container shrink-0">
+            <span class="material-symbols-outlined" style="font-size: 22px;" aria-hidden="true">memory</span>
+          </div>
+          <div class="flex flex-col">
+            <h1 class="font-headline text-headline-md text-dark-on-surface leading-tight">ESP Firmware Studio</h1>
+            <p class="font-body text-body-sm text-dark-on-surface-variant">Modular ESP32 / ESP8266 Firmware Mixer</p>
+          </div>
+        </div>
+
+        <div class="inline-flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-md bg-dark-surface-container-high border border-dark-outline-variant">
+          <span class="material-symbols-outlined text-dark-primary" style="font-size: 18px;" aria-hidden="true">developer_board</span>
+          <span class="font-mono text-mono-md text-dark-on-surface">ESP32</span>
+          <span class="inline-flex items-center px-gutter-sm py-0.5 rounded bg-dark-secondary-container text-dark-on-secondary-container font-mono text-mono-sm">4 MB</span>
+          <span class="inline-flex items-center px-gutter-sm py-0.5 rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface-variant font-mono text-mono-sm">Xtensa LX6</span>
+        </div>
+
+        <div class="flex items-center gap-gutter-md">
+          <button
+            type="button"
+            data-component-id="button-secondary-with-icon"
+            data-component-type="button"
+            data-component-variant="secondary"
+            class="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-md bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant hover:border-dark-primary transition-colors duration-state-change ease-state-change"
+          >
+            <span class="material-symbols-outlined" style="font-size: 18px;" aria-hidden="true">settings</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">AI Provider Settings</span>
+          </button>
+
+          <div data-component-id="tabs-horizontal" data-component-type="tabs" data-component-variant="horizontal">
+            <div role="tablist" aria-label="Workspace mode" class="inline-flex items-center p-1 rounded-md bg-dark-surface-container-lowest border border-dark-outline-variant gap-1">
+              <button role="tab" aria-selected="true" tabindex="0" class="px-gutter-md py-1.5 rounded bg-dark-surface-container-high text-dark-primary transition-colors duration-state-change">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg">Catalog</span>
+              </button>
+              <button role="tab" aria-selected="false" tabindex="-1" class="px-gutter-md py-1.5 rounded text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg">Firmware Mixer</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Catalog Content -->
+    <main class="flex-1 max-w-7xl w-full mx-auto p-gutter-lg flex flex-col gap-gutter-lg">
+
+      <!-- Catalog Header & Import CTA -->
+      <section class="bg-dark-surface-container border border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md">
+        <div class="flex flex-wrap items-center justify-between gap-gutter-md">
+          <div>
+            <h2 class="font-headline text-headline-lg text-dark-on-surface">Component Library &amp; Custom Module Marketplace</h2>
+            <p class="font-body text-body-md text-dark-on-surface-variant">Browse verified Espressif drivers, community C++ libraries, and custom Git modules.</p>
+          </div>
+          <button
+            type="button"
+            data-component-id="button-with-icon"
+            data-component-type="button"
+            data-component-variant="with-icon"
+            class="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-md bg-dark-primary text-dark-on-primary hover:bg-dark-secondary transition-colors duration-state-change"
+          >
+            <span class="material-symbols-outlined" style="font-size: 18px;" aria-hidden="true">add_circle</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">Import Custom Git / .ZIP</span>
+          </button>
+        </div>
+
+        <!-- Search & Category Filter Row -->
+        <div class="flex flex-wrap items-center justify-between gap-gutter-md pt-gutter-xs">
+          <label class="relative flex items-center w-full sm:w-80">
+            <span aria-hidden="true" class="material-symbols-outlined text-dark-on-surface-variant absolute left-3 pointer-events-none" style="font-size: 18px;">search</span>
+            <input
+              id="catalog-search"
+              type="search"
+              placeholder="Search drivers, LoRa, ESP-NOW, sensors..."
+              class="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant pl-9 pr-gutter-md py-gutter-sm font-body text-body-md text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none"
+            >
+          </label>
+
+          <div class="flex flex-wrap items-center gap-gutter-xs">
+            <button type="button" data-cat="All" class="cat-btn px-gutter-md py-1.5 rounded-full bg-dark-primary text-dark-on-primary font-label text-label-sm">All (9)</button>
+            <button type="button" data-cat="Connectivity" class="cat-btn px-gutter-md py-1.5 rounded-full bg-dark-surface-container-high text-dark-on-surface-variant border border-dark-outline-variant font-label text-label-sm">Connectivity</button>
+            <button type="button" data-cat="Sensors" class="cat-btn px-gutter-md py-1.5 rounded-full bg-dark-surface-container-high text-dark-on-surface-variant border border-dark-outline-variant font-label text-label-sm">Sensors</button>
+            <button type="button" data-cat="Displays & UI" class="cat-btn px-gutter-md py-1.5 rounded-full bg-dark-surface-container-high text-dark-on-surface-variant border border-dark-outline-variant font-label text-label-sm">Displays &amp; UI</button>
+            <button type="button" data-cat="Actuators" class="cat-btn px-gutter-md py-1.5 rounded-full bg-dark-surface-container-high text-dark-on-surface-variant border border-dark-outline-variant font-label text-label-sm">Actuators</button>
+            <button type="button" data-cat="Community" class="cat-btn px-gutter-md py-1.5 rounded-full bg-dark-surface-container-high text-dark-on-surface-variant border border-dark-outline-variant font-label text-label-sm">Community</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Marketplace Grid -->
+      <section aria-label="Module Marketplace Grid" id="marketplace-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-gutter-md items-stretch"></section>
+
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const MODULES = [
+        { id: 'wifi', name: 'Wi-Fi Manager', author: 'Espressif Official', ver: 'v2.4.1', cat: 'Connectivity', size: '+68 KB', installs: '48.2k', chips: ['ESP32', 'S3', 'C3', '8266'], desc: 'Captive portal fallback, mDNS discovery, and automatic STA reconnect.', added: true },
+        { id: 'mqtt', name: 'MQTT Client', author: 'Espressif Official', ver: 'v1.9.0', cat: 'Connectivity', size: '+45 KB', installs: '39.4k', chips: ['ESP32', 'S3', 'C6', '8266'], desc: 'Async pub/sub telemetry client with TLS 1.3 and QoS 1 buffering.', added: true },
+        { id: 'espnow', name: 'ESP-NOW Mesh', author: '@mesh-labs', ver: 'v1.4.2', cat: 'Community', size: '+34 KB', installs: '14.8k', chips: ['ESP32', 'S3', 'C3'], desc: 'Zero-router peer-to-peer encrypted packet relay up to 250m range.', added: false },
+        { id: 'dht22', name: 'DHT22 Sensor', author: 'Adafruit / Studio', ver: 'v1.3.0', cat: 'Sensors', size: '+18 KB', installs: '31.1k', chips: ['ESP32', 'C3', '8266'], desc: 'Single-wire digital temperature and relative humidity polling.', added: true },
+        { id: 'bme280', name: 'BME280 Environmental', author: 'Bosch / Studio', ver: 'v2.0.3', cat: 'Sensors', size: '+24 KB', installs: '22.7k', chips: ['ESP32', 'S3', 'C6'], desc: 'Precision barometric pressure, altitude, and humidity over I2C.', added: false },
+        { id: 'ina219', name: 'INA219 Power Monitor', author: '@volt-works', ver: 'v1.1.5', cat: 'Community', size: '+16 KB', installs: '8.9k', chips: ['ESP32', 'C3'], desc: 'High-side DC current, bus voltage, and watt-hour telemetry.', added: false },
+        { id: 'oled', name: 'SSD1306 OLED', author: 'Espressif Official', ver: 'v3.1.0', cat: 'Displays & UI', size: '+52 KB', installs: '27.5k', chips: ['ESP32', 'S3', '8266'], desc: '128x64 I2C status display driver with bitmap font rendering.', added: true },
+        { id: 'relay', name: 'Relay Switch', author: 'Studio Core', ver: 'v1.2.0', cat: 'Actuators', size: '+12 KB', installs: '25.0k', chips: ['ESP32', 'C3', '8266'], desc: 'Boot-safe active-high optocoupler relay driver with interlock.', added: true },
+        { id: 'lora', name: 'LoRa SX1278 Radio', author: '@rf-open', ver: 'v2.2.0', cat: 'Community', size: '+41 KB', installs: '11.3k', chips: ['ESP32', 'S3'], desc: 'Long-range 433/915 MHz SPI transceiver driver for off-grid telemetry.', added: false }
+      ];
+
+      let activeCat = 'All';
+      let query = '';
+
+      function renderGrid() {
+        const grid = document.getElementById('marketplace-grid');
+        const filtered = MODULES.filter(m => {
+          const catOk = activeCat === 'All' || m.cat === activeCat;
+          const q = query.trim().toLowerCase();
+          const qOk = !q || m.name.toLowerCase().includes(q) || m.desc.toLowerCase().includes(q) || m.author.toLowerCase().includes(q);
+          return catOk && qOk;
+        });
+
+        grid.innerHTML = filtered.map(m => `
+          <article data-component-id="card-action" data-component-type="card" data-component-variant="action"
+            class="h-full bg-dark-surface-container border border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col justify-between gap-gutter-md">
+            <div class="flex flex-col gap-gutter-sm">
+              <header class="flex items-start justify-between gap-gutter-sm">
+                <div>
+                  <h3 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-dark-on-surface">${m.name}</h3>
+                  <p data-design-text-token="body-sm" class="font-body text-body-sm text-dark-on-surface-variant">${m.author} · ${m.ver}</p>
+                </div>
+                <span class="px-gutter-sm py-0.5 rounded bg-dark-secondary-container text-dark-on-secondary-container font-mono text-mono-sm tabular-nums shrink-0">${m.size}</span>
+              </header>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface-variant">${m.desc}</p>
+              <div class="flex flex-wrap items-center gap-1.5">
+                ${m.chips.map(c => `<span class="px-gutter-sm py-0.5 rounded bg-dark-surface-container-lowest border border-dark-outline-variant font-mono text-mono-sm text-dark-on-surface-variant">${c}</span>`).join('')}
+              </div>
+            </div>
+            <footer class="flex items-center justify-between gap-gutter-sm pt-gutter-sm border-t border-dark-outline-variant">
+              <span class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">${m.installs} installs</span>
+              <button type="button" data-mod-id="${m.id}"
+                class="px-gutter-md py-1.5 rounded-md font-label text-label-sm transition-colors duration-state-change ${m.added ? 'bg-safe-container text-on-safe-container' : 'bg-dark-primary text-dark-on-primary hover:bg-dark-secondary'}">
+                ${m.added ? 'Added to Mixer' : 'Add to Mixer'}
+              </button>
+            </footer>
+          </article>
+        `).join('');
+
+        grid.querySelectorAll('button[data-mod-id]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const mod = MODULES.find(x => x.id === btn.dataset.modId);
+            if (mod) { mod.added = !mod.added; renderGrid(); }
+          });
+        });
+      }
+
+      document.querySelectorAll('.cat-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          activeCat = btn.dataset.cat;
+          document.querySelectorAll('.cat-btn').forEach(b => {
+            const on = b.dataset.cat === activeCat;
+            b.className = on
+              ? 'cat-btn px-gutter-md py-1.5 rounded-full bg-dark-primary text-dark-on-primary font-label text-label-sm'
+              : 'cat-btn px-gutter-md py-1.5 rounded-full bg-dark-surface-container-high text-dark-on-surface-variant border border-dark-outline-variant font-label text-label-sm';
+          });
+          renderGrid();
+        });
+      });
+
+      document.getElementById('catalog-search').addEventListener('input', e => { query = e.target.value; renderGrid(); });
+      renderGrid();
+    })();
+  </script>
+</body>
+</html>
