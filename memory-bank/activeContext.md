@@ -1,12 +1,16 @@
 # Active Context
 
-> Last updated: 2026-12-17 (initial modular refactor)
+> Last updated: 2026-12-17 (modular refactor complete; `pio run` smoke build PASSED; 11/11 compile matrix PASSED)
 
 ## Current Focus
 
 Refactoring `firmware_core` from a single monolithic `main.cpp` into modular
 `*_mod.h` units, and extending the feature catalog with **SSD1306 OLED** and
 **ArduinoOTA** support including partition-table rules.
+
+**Status: DONE.** All six modules compile cleanly with zero errors and zero
+warnings; the dummy `user_config.h` used for the smoke build has been removed.
+Next area of work is validation hardening and ESP8266 coverage (see Next Steps).
 
 ## What Changed in This Session
 
@@ -82,49 +86,113 @@ encoded as `partition_rules` in the catalog and enforced by
 
 ## Verification Status
 
-- [x] `features_catalog.json` parses as valid JSON.
+### Build verified — `pio run` PASSED ✅
+
+```
+======================== [SUCCESS] Took 1313.61 seconds ========================
+Environment    Status    Duration
+-------------  --------  ------------
+esp32dev_all   SUCCESS   00:21:53.609
+```
+
+- **C++ errors: 0. Warnings: 0.** (Built with `-Wall -Wextra -std=gnu++17`.)
+- Binary: `firmware.bin` = **1045.3 KB**
+- RAM: **17.2 %** (56,364 / 327,680 bytes)
+- Flash: **53.7 %** (1,055,624 / 1,966,080 bytes) — the 1.9 MB `min_spiffs.csv` slot
+- Partition table confirmed applied: `min_spiffs.csv` with `otadata` + `app0` + `app1`
+  (`0x10000`/`0x1E0000` each) — i.e. ArduinoOTA-capable, as designed.
+- Compiled with the dummy `user_config.h`, which has since been **deleted**.
+
+Other checks:
+
+- [x] `features_catalog.json` parses as valid JSON (was invalid before).
 - [x] `compiler.py` passes `py_compile`.
 - [x] `resolve_features(['mqtt'])` → `['mqtt', 'wifi']`.
 - [x] `resolve_features(['ota'])` → `['ota', 'wifi']`.
 - [x] `resolve_partition([... 'ota'])` → `min_spiffs.csv`.
 - [x] `resolve_partition(['wifi'])` → `huge_app.csv`.
 - [x] `render_user_config()` injects `OLED_SDA 21` / `OLED_SCL 22` defaults.
-- [ ] **`pio run` smoke build — pending toolchain download.**
+- [x] All six `*_mod.h` headers compile under `-Wall -Wextra` with no diagnostics.
+
+### Compile matrix — 11/11 cases PASSED ✅
+
+Independent verification driven through `compiler.py`'s own production path
+(`BuildRequest` → `resolve_request()` → `render_platformio_ini()` / `render_user_config()`),
+so each generated project is byte-identical to a real `/api/build` request.
+
+| Case | Features resolved | firmware.bin | Partition |
+|---|---|---|---|
+| `all_features` | wifi, mqtt, dht22, relay, oled, ota | 1,070,400 B | `min_spiffs.csv` |
+| `no_features` (esp32dev_min) | — | 288,576 B | `huge_app.csv` |
+| `wifi_only` | wifi | 945,328 B | `huge_app.csv` |
+| `dht22_only` | dht22 | 295,296 B | `huge_app.csv` |
+| `relay_only` | relay | 292,000 B | `huge_app.csv` |
+| `oled_only` | oled | 328,704 B | `huge_app.csv` |
+| `mqtt_alone` | mqtt, wifi (auto) | 964,864 B | `huge_app.csv` |
+| `ota_alone` | ota, wifi (auto) | 1,023,280 B | `min_spiffs.csv` |
+| `relay_overrides` | relay (+active_low, default_on) | 292,000 B | `huge_app.csv` |
+| `all_plus_optionals` | all six + optional config | 1,070,416 B | `min_spiffs.csv` |
+| `NEG_mqtt_without_wifi` | mqtt, wifi | build **failed as expected** — `#error` guard fired | n/a |
+
+Takeaways:
+
+- **Every feature compiles in isolation** (`*_only` cases), proving the `#ifdef`
+  gating and the "disabled → compiles to nothing" contract hold per module.
+- **`requires` auto-resolution works at build time**: `mqtt` alone and `ota` alone
+  each pull in `wifi` and still compile.
+- **Partition rule is enforced**: only `ota`-bearing sets got `min_spiffs.csv`;
+  every other set got `huge_app.csv`.
+- **Negative guard verified**: stripping `FEATURE_WIFI` from an MQTT build makes the
+  compiler fail with `mqtt_mod.h: FEATURE_MQTT requires FEATURE_WIFI` — a readable
+  compile-time error, not a link error.
 
 ## Known Issues / Open Items
 
-1. **`esp32dev_min` env has no features and no `user_config.h` macros**, but
-   `main.cpp` still `#include "user_config.h"`. The dummy header must exist for
-   any build. Consider guarding the include or generating an empty header.
-2. **`00-project-rules.md` does not exist** in this repository. The task
-   referenced it but no such file was found anywhere in the tree.
-3. **`.clinerules` is a directory-based convention** in some Cline versions but
-   this repo only has `cline_project_guide/.clinerules` (a Next.js template,
-   unrelated to firmware). No firmware-specific `.clinerules` exists yet.
-4. **`nodemcuv2_all` uses `board_build.ldscript = eagle.flash.4m2m.ld`** which
-   is untested — the ESP8266 linker-script name varies by core version.
-5. **`compiler.py` does not validate GPIO against `blocked_strapping_gpio`**
-   yet, despite the catalog carrying the data.
-6. **`firmware_core/platformio.ini` and `features_catalog.json` can drift.**
-   There is no test asserting they agree.
+1. **Toolchain footprint is large.** Installing `espressif32` pulled ~4.6 GB into
+   `%USERPROFILE%\.platformio` (RISC-V + Xtensa toolchains, both GDBs, Arduino
+   framework, ESP32 SDK libs). A cold build took **~22 minutes**, almost all of it
+   downloading. Subsequent builds are incremental and fast.
+2. **`pio` is not on `PATH`** on this host. Always invoke as
+   `python -m platformio run`. `compiler.py` already does this via `sys.executable`.
+3. **`00-project-rules.md` does not exist** in this repository, despite being
+   referenced in the task. No such file was found anywhere in the tree.
+4. **No firmware-specific `.clinerules`.** The only `.clinerules` in the tree is
+   `cline_project_guide/.clinerules`, which is a Next.js/Supabase template and has
+   no bearing on this firmware project.
+5. **`nodemcuv2_all` is unverified.** It needs `platform = espressif8266` plus the
+   ESP8266 core; `board_build.ldscript = eagle.flash.4m2m.ld` is a guess and has
+   not been compiled. Treat that environment as untested.
+6. **`compiler.py` does not yet validate GPIO against `blocked_strapping_gpio`**,
+   although the catalog carries the data for it.
+7. **`firmware_core/platformio.ini` and `features_catalog.json` can drift.** There
+   is no automated check asserting the two agree.
+8. **`esp32dev_min` (zero features) is now verified.** The `no_features` matrix
+   case built successfully with no `user_config.h` on disk (288,576 B `firmware.bin`,
+   `huge_app.csv`), confirming the `__has_include` guard in `main.cpp` works.
+   Note the zero-feature image is still ~288 KB because the Arduino core itself is
+   linked; "compiles to nothing" applies to the `*_mod.h` modules, not the runtime.
 
 ## Next Steps
 
-1. Finish the `pio run` smoke build once `espressif32` toolchains finish
-   downloading, then delete the dummy `user_config.h`.
-2. Add GPIO strapping-pin validation to `render_user_config()`.
-3. Add a pytest that asserts every `features[].module` exists on disk.
-4. Decide whether to add a firmware-specific `.clinerules` / rules file.
-5. Consider pinning `platform = espressif32@^6.9.0` for reproducibility —
-   `9.0.0` tracks Arduino-ESP32 core 3.x and has breaking API changes.
+1. Add GPIO strapping-pin validation to `render_user_config()`.
+2. Add a pytest asserting every `features[].module` in the catalog exists on disk.
+3. Compile-verify `nodemcuv2_all` (needs the `espressif8266` platform, ~1 GB more).
+4. Consider pinning `platform = espressif32@^6.9.0`. The installed `9.0.0` tracks
+   Arduino-ESP32 core **4.x**, which has breaking API changes vs. 2.x/3.x; pin it
+   if the deployment target is an older core.
+5. Add a `user_config.example.h` so contributors can build locally without
+   hand-writing macros.
 
 ## Environment Notes (this host)
 
 | Item | Value |
 |---|---|
 | OS | Windows (PowerShell 7) |
-| Python | 3.14 (`C:\Python314\python.exe`), also 3.13 / 3.10 available |
-| PlatformIO | 6.2.0, installed for Python 3.14 |
-| `pio` on PATH | ❌ — must use `python -m platformio` |
-| PlatformIO core dir | `%USERPROFILE%\.platformio` |
+| Python | 3.14 (`C:\Python314\python.exe`); 3.13 and 3.10 also present |
+| PlatformIO | 6.2.0 for Python 3.14 **and** 3.13 |
+| `pio` on PATH | ❌ — use `python -m platformio` |
+| PlatformIO core dir | `%USERPROFILE%\.platformio` (~4.6 GB after install) |
+| Platform | `espressif32@9.0.0` (Arduino-ESP32 core 4.40000.0) |
+| Toolchain | `toolchain-xtensa-esp-elf@15.2.0+20251204` |
 | Docker | **not used, by design** |
+
