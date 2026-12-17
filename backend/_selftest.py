@@ -29,7 +29,54 @@ def expect_reject(name, fn):
 print("=== 1. Catalog loads ===")
 cat = C.load_catalog()
 check("catalog parses", isinstance(cat, dict))
-check("boards present", sorted(cat["boards"]) == ["esp32dev", "nodemcuv2"], sorted(cat["boards"]))
+check(
+    "9 ESP32 boards + nodemcuv2",
+    sorted(cat["boards"])
+    == [
+        "esp32-c3-devkitm-1",
+        "esp32-c5-devkitc-1",
+        "esp32-c6-devkitc-1",
+        "esp32-s2-saola-1",
+        "esp32-s3-devkitc-1",
+        "esp32dev",
+        "lolin32",
+        "nodemcu-32s",
+        "nodemcuv2",
+        "wemos_d1_mini32",
+    ],
+    sorted(cat["boards"]),
+)
+esp32_boards = [b for b in cat["boards"].values() if b["chip_family"] != "ESP8266"]
+check("nine ESP32-family boards", len(esp32_boards) == 9, len(esp32_boards))
+check(
+    "every chip_family has flash offsets",
+    all(b["chip_family"] in C.FLASH_OFFSETS for b in cat["boards"].values()),
+    sorted({b["chip_family"] for b in cat["boards"].values()} - set(C.FLASH_OFFSETS)),
+)
+check(
+    "every board has a default I2C pair on a usable pin",
+    all(
+        isinstance(b.get("default_i2c", {}).get("sda"), int)
+        and isinstance(b.get("default_i2c", {}).get("scl"), int)
+        for b in cat["boards"].values()
+    ),
+)
+check(
+    "no board default_i2c pin is strapping or input-only",
+    all(
+        b["default_i2c"]["sda"] not in b["blocked_strapping_gpio"]
+        and b["default_i2c"]["sda"] not in b["input_only_gpio"]
+        and b["default_i2c"]["scl"] not in b["blocked_strapping_gpio"]
+        and b["default_i2c"]["scl"] not in b["input_only_gpio"]
+        for b in cat["boards"].values()
+        if b.get("default_i2c")
+    ),
+)
+check(
+    "every feature has a category",
+    all(f.get("category") for f in cat["features"]),
+    [f["id"] for f in cat["features"] if not f.get("category")],
+)
 
 print("\n=== 2. Feature resolution ===")
 check("mqtt -> wifi", C.resolve_features(["mqtt"], cat) == ["mqtt", "wifi"], C.resolve_features(["mqtt"], cat))
@@ -41,6 +88,33 @@ esp = cat["boards"]["esp32dev"]
 check("ota -> min_spiffs", C.resolve_partition(["ota", "wifi"], cat)["file"] == "min_spiffs.csv", C.resolve_partition(["ota", "wifi"], cat))
 check("no ota -> huge_app", C.resolve_partition(["wifi"], cat)["file"] == "huge_app.csv", C.resolve_partition(["wifi"], cat))
 check("empty -> default", C.resolve_partition([], cat)["file"] == cat["partition_rules"]["default"]["file"])
+
+# Every ESP32 family (not just the original ESP32) must emit a partition table
+# and boot parts; ESP8266 must not.
+for _bid, _b in cat["boards"].items():
+    _res = C.resolve_request(C.BuildRequest(board_id=_bid, features=["ota"], config={
+        "wifi_ssid": "ok", "wifi_pass": "password123",
+        "ota_hostname": "esp32-node", "ota_password": "otapassword",
+    }), cat)
+    _ini = C.render_platformio_ini(_res, cat)
+    if _b["chip_family"] == "ESP8266":
+        check(f"{_bid}: no partitions line", "board_build.partitions" not in _ini, _ini)
+    else:
+        check(
+            f"{_bid}: ota forces min_spiffs partition line",
+            "board_build.partitions = min_spiffs.csv" in _ini,
+            _ini,
+        )
+    _res2 = C.resolve_request(C.BuildRequest(board_id=_bid, features=["wifi"], config={
+        "wifi_ssid": "ok", "wifi_pass": "password123",
+    }), cat)
+    _ini2 = C.render_platformio_ini(_res2, cat)
+    if _b["chip_family"] != "ESP8266":
+        check(
+            f"{_bid}: no-ota uses huge_app partition line",
+            "board_build.partitions = huge_app.csv" in _ini2,
+            _ini2,
+        )
 
 print("\n=== 4. C++ injection attempts (must all be rejected) ===")
 injections = [
@@ -199,6 +273,60 @@ check("origin is localhost:3000", C.ALLOWED_ORIGINS == ["http://localhost:3000"]
 print("\n=== 10. Flash offsets ===")
 check("ESP32 offset 0x10000", C.FLASH_OFFSETS["ESP32"] == 0x10000, hex(C.FLASH_OFFSETS["ESP32"]))
 check("ESP8266 offset 0x0", C.FLASH_OFFSETS["ESP8266"] == 0x0, hex(C.FLASH_OFFSETS["ESP8266"]))
+check(
+    "every ESP32 family is 0x10000",
+    all(v == 0x10000 for k, v in C.FLASH_OFFSETS.items() if k in C.ESP32_FAMILIES),
+    C.FLASH_OFFSETS,
+)
+check(
+    "ten-chip catalog covers every range",
+    C.FLASH_OFFSETS["ESP32-C5"] == 0x10000 and C.FLASH_OFFSETS["ESP32-C6"] == 0x10000,
+)
+check(
+    "ESP8266 is not an ESP32 family",
+    "ESP8266" not in C.ESP32_FAMILIES,
+    C.ESP32_FAMILIES,
+)
+
+# Manifest builder: verify the *layout* selected per chip family.
+import tempfile
+from pathlib import Path as _Path
+from unittest import mock
+
+_meta_file = _Path(tempfile.gettempdir()) / "_selftest_manifest_meta.json"
+
+for _bid, _b in cat["boards"].items():
+    _fam = _b["chip_family"]
+    _meta_file.write_text(json.dumps({
+        "chip_family": _fam,
+        "board_id": _bid,
+        "features": ["ota"],
+        "artifacts": {
+            "app": f"{'0' * 32}.bin",
+            "bootloader": f"{'0' * 32}.bootloader.bin",
+            "partitions": f"{'0' * 32}.partitions.bin",
+            "boot_app0": "boot_app0.bin",
+        },
+    }), encoding="utf-8")
+    _fake_req = mock.MagicMock()
+    _fake_req.url.scheme = "http"
+    _fake_req.headers = {"host": "localhost:8000"}
+    _fake_req.url.hostname = "localhost"
+    _fake_req.url.port = 8000
+    with mock.patch.object(C, "_artifact_path", return_value=_meta_file):
+        _m = C.get_manifest("0" * 32, _fake_req)
+        _parts = json.loads(_m.body)["builds"][0]["parts"]
+    _offsets = [p["offset"] for p in _parts]
+    if _fam == "ESP8266":
+        check(f"{_bid}: manifest is app-only @0x0", _offsets == [0x0], _offsets)
+    else:
+        check(
+            f"{_bid}: manifest has boot/parts/boot_app0/app offsets",
+            _offsets == [0x1000, 0x8000, 0xE000, 0x10000],
+            _offsets,
+        )
+
+_meta_file.unlink(missing_ok=True)
 
 print("\n" + "=" * 60)
 if FAILS:
