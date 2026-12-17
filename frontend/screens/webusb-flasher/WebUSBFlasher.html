@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WebUSB Direct Flashing &amp; Installation Progress — ESP Firmware Studio</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../../tailwind.config.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Mulish:wght@600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Spline+Sans+Mono:wght@500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-dark-background text-dark-on-background font-body antialiased">
+
+  <div class="min-h-screen flex flex-col bg-dark-background">
+
+    <!-- Shared Top Navigation Bar -->
+    <header class="sticky top-0 z-30 bg-dark-surface-container-low border-b border-dark-outline-variant px-gutter-lg py-gutter-md">
+      <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-md">
+          <div class="w-10 h-10 rounded-md bg-dark-primary-container flex items-center justify-center text-dark-on-primary-container shrink-0">
+            <span class="material-symbols-outlined" style="font-size: 22px;" aria-hidden="true">memory</span>
+          </div>
+          <div class="flex flex-col">
+            <h1 class="font-headline text-headline-md text-dark-on-surface leading-tight">ESP Firmware Studio</h1>
+            <p class="font-body text-body-sm text-dark-on-surface-variant">Modular ESP32 / ESP8266 Firmware Mixer</p>
+          </div>
+        </div>
+
+        <div class="inline-flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-md bg-dark-surface-container-high border border-dark-outline-variant">
+          <span class="material-symbols-outlined text-dark-primary" style="font-size: 18px;" aria-hidden="true">developer_board</span>
+          <span class="font-mono text-mono-md text-dark-on-surface">ESP32</span>
+          <span class="inline-flex items-center px-gutter-sm py-0.5 rounded bg-dark-secondary-container text-dark-on-secondary-container font-mono text-mono-sm">4 MB</span>
+          <span class="inline-flex items-center px-gutter-sm py-0.5 rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface-variant font-mono text-mono-sm">Xtensa LX6</span>
+        </div>
+
+        <div class="flex items-center gap-gutter-md">
+          <button
+            type="button"
+            data-component-id="button-secondary-with-icon"
+            data-component-type="button"
+            data-component-variant="secondary"
+            class="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-md bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant hover:border-dark-primary transition-colors duration-state-change ease-state-change"
+          >
+            <span class="material-symbols-outlined" style="font-size: 18px;" aria-hidden="true">settings</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">AI Provider Settings</span>
+          </button>
+
+          <div data-component-id="tabs-horizontal" data-component-type="tabs" data-component-variant="horizontal">
+            <div role="tablist" aria-label="Workspace mode" class="inline-flex items-center p-1 rounded-md bg-dark-surface-container-lowest border border-dark-outline-variant gap-1">
+              <button role="tab" aria-selected="false" tabindex="-1" class="px-gutter-md py-1.5 rounded text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg">Catalog</span>
+              </button>
+              <button role="tab" aria-selected="true" tabindex="0" class="px-gutter-md py-1.5 rounded bg-dark-surface-container-high text-dark-primary transition-colors duration-state-change">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg">Firmware Mixer</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main WebUSB Flasher Workspace -->
+    <main class="flex-1 max-w-7xl w-full mx-auto p-gutter-lg grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+
+      <!-- LEFT COLUMN: USB Serial Device & Binary Partition Map -->
+      <section aria-label="USB Serial Port and Binary Details" class="lg:col-span-5 flex flex-col gap-gutter-md">
+
+        <!-- Detected WebUSB Device Card -->
+        <article class="bg-dark-surface-container border border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md">
+          <header class="flex items-start justify-between gap-gutter-sm">
+            <div>
+              <h2 class="font-headline text-headline-sm text-dark-on-surface">WebUSB Serial Target</h2>
+              <p class="font-body text-body-sm text-dark-on-surface-variant">Browser-direct esptool.js programmer</p>
+            </div>
+            <span class="inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded bg-safe-container text-on-safe-container font-label text-label-sm">
+              <span class="w-1.5 h-1.5 rounded-full bg-safe" aria-hidden="true"></span>
+              <span>USB Connected</span>
+            </span>
+          </header>
+
+          <div class="bg-dark-surface-container-lowest border border-dark-outline-variant rounded-md p-gutter-md flex items-center gap-gutter-md">
+            <div class="w-10 h-10 rounded-md bg-dark-surface-container-high border border-dark-outline-variant flex items-center justify-center text-dark-primary shrink-0">
+              <span class="material-symbols-outlined" style="font-size: 20px;" aria-hidden="true">usb</span>
+            </div>
+            <div class="flex flex-col">
+              <span class="font-body text-body-md text-dark-on-surface">CP2102 USB to UART Bridge</span>
+              <span class="font-mono text-mono-sm text-dark-on-surface-variant">VID:0x10C4 · PID:0xEA60 · /dev/ttyUSB0</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-gutter-sm">
+            <label class="flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-sm text-dark-on-surface-variant">Baud Rate</span>
+              <select class="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-gutter-sm py-1.5 font-mono text-mono-sm text-dark-on-surface focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none">
+                <option selected>921600 baud</option>
+                <option>460800 baud</option>
+                <option>115200 baud</option>
+              </select>
+            </label>
+            <label class="flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-sm text-dark-on-surface-variant">Flash Mode</span>
+              <select class="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-gutter-sm py-1.5 font-mono text-mono-sm text-dark-on-surface focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none">
+                <option selected>DIO · 80 MHz</option>
+                <option>QIO · 80 MHz</option>
+                <option>DOUT · 40 MHz</option>
+              </select>
+            </label>
+          </div>
+        </article>
+
+        <!-- Partition Offsets & Binary Checksum -->
+        <article class="bg-dark-surface-container border border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md">
+          <header class="flex items-center justify-between">
+            <h3 class="font-headline text-headline-sm text-dark-on-surface">Merged .BIN Partition Map</h3>
+            <span class="font-mono text-mono-sm text-dark-primary tabular-nums">1,115 KB</span>
+          </header>
+
+          <div class="rounded-md border border-dark-outline-variant overflow-hidden">
+            <table class="w-full text-left border-collapse">
+              <thead class="bg-dark-surface-container-lowest border-b border-dark-outline-variant">
+                <tr>
+                  <th class="px-gutter-sm py-1.5 font-label text-label-sm text-dark-on-surface-variant">Offset</th>
+                  <th class="px-gutter-sm py-1.5 font-label text-label-sm text-dark-on-surface-variant">Image</th>
+                  <th class="px-gutter-sm py-1.5 font-label text-label-sm text-dark-on-surface-variant">Size</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-dark-outline-variant bg-dark-surface-container-low font-mono text-mono-sm">
+                <tr>
+                  <td class="px-gutter-sm py-1.5 text-dark-primary">0x00001000</td>
+                  <td class="px-gutter-sm py-1.5 text-dark-on-surface">bootloader.bin</td>
+                  <td class="px-gutter-sm py-1.5 text-dark-on-surface-variant tabular-nums">24 KB</td>
+                </tr>
+                <tr>
+                  <td class="px-gutter-sm py-1.5 text-dark-primary">0x00008000</td>
+                  <td class="px-gutter-sm py-1.5 text-dark-on-surface">partitions.bin</td>
+                  <td class="px-gutter-sm py-1.5 text-dark-on-surface-variant tabular-nums">4 KB</td>
+                </tr>
+                <tr>
+                  <td class="px-gutter-sm py-1.5 text-dark-primary">0x00010000</td>
+                  <td class="px-gutter-sm py-1.5 text-dark-on-surface">esp_studio_app.bin</td>
+                  <td class="px-gutter-sm py-1.5 text-dark-on-surface-variant tabular-nums">1,087 KB</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <button
+            id="start-flash-btn"
+            data-component-id="button-with-icon"
+            data-component-type="button"
+            data-component-variant="with-icon"
+            type="button"
+            class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded-md bg-dark-primary text-dark-on-primary hover:bg-dark-secondary transition-colors duration-state-change"
+          >
+            <span class="material-symbols-outlined" style="font-size: 18px;" aria-hidden="true">usb</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">Flash Firmware Now</span>
+          </button>
+        </article>
+
+      </section>
+
+      <!-- RIGHT COLUMN: Live Flashing Progress & esptool.js Console -->
+      <section aria-label="Live Flashing Progress and Console" class="lg:col-span-7 flex flex-col gap-gutter-md">
+
+        <!-- Live Progress Card -->
+        <article class="bg-dark-surface-container border border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md">
+          <header class="flex items-center justify-between gap-gutter-sm">
+            <div>
+              <h2 class="font-headline text-headline-md text-dark-on-surface">Flashing Firmware to ESP32</h2>
+              <p id="flash-status-sub" class="font-body text-body-sm text-dark-on-surface-variant">Writing 0x00010000... (872 KB / 1,115 KB)</p>
+            </div>
+            <span id="flash-pct-badge" class="font-mono text-headline-md text-dark-primary tabular-nums">78%</span>
+          </header>
+
+          <!-- Progress Bar -->
+          <div class="w-full h-3 rounded-full bg-dark-surface-container-lowest border border-dark-outline-variant overflow-hidden">
+            <div id="flash-progress-bar" class="h-full rounded-full bg-dark-primary transition-colors duration-state-change" style="width: 78%;"></div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-gutter-sm font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">
+            <span>Speed: 89.4 KB/s</span>
+            <span>ETA: 2.7s remaining</span>
+          </div>
+
+          <!-- 4-Stage Flash Stepper -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-gutter-sm pt-gutter-xs">
+            <div class="bg-dark-surface-container-high border border-safe rounded-md p-gutter-sm flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-safe" style="font-size: 16px;" aria-hidden="true">check_circle</span>
+              <span class="font-label text-label-sm text-dark-on-surface">1. Sync Stub</span>
+            </div>
+            <div class="bg-dark-surface-container-high border border-safe rounded-md p-gutter-sm flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-safe" style="font-size: 16px;" aria-hidden="true">check_circle</span>
+              <span class="font-label text-label-sm text-dark-on-surface">2. Erase Sectors</span>
+            </div>
+            <div class="bg-dark-surface-container-high border border-dark-primary rounded-md p-gutter-sm flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-dark-primary" style="font-size: 16px;" aria-hidden="true">bolt</span>
+              <span class="font-label text-label-sm text-dark-primary">3. Write Flash</span>
+            </div>
+            <div class="bg-dark-surface-container-low border border-dark-outline-variant rounded-md p-gutter-sm flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-dark-on-surface-variant" style="font-size: 16px;" aria-hidden="true">verified</span>
+              <span class="font-label text-label-sm text-dark-on-surface-variant">4. Hard Reset</span>
+            </div>
+          </div>
+        </article>
+
+        <!-- esptool.js Serial Console -->
+        <article class="bg-dark-surface-container border border-dark-outline-variant rounded-lg overflow-hidden flex flex-col">
+          <header class="bg-dark-surface-container-low border-b border-dark-outline-variant px-gutter-lg py-gutter-sm flex items-center justify-between">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-dark-primary" style="font-size: 18px;" aria-hidden="true">terminal</span>
+              <h3 class="font-headline text-headline-sm text-dark-on-surface">esptool.js Programmer Log</h3>
+            </div>
+            <span class="font-mono text-mono-sm text-dark-on-surface-variant">WebSerial API</span>
+          </header>
+          <pre id="esptool-log" class="bg-dark-surface-container-lowest p-gutter-lg font-mono text-mono-sm text-dark-on-surface-variant overflow-x-auto h-80 overflow-y-auto leading-relaxed">esptool.js v0.4.5 — WebSerial Connected
+Serial port opened at 115200 baud
+Connecting....
+Chip is ESP32-D0WDQ6 (revision v1.0)
+Features: WiFi, BT, Dual Core, 240MHz, VRef calibration in efuse
+MAC: 24:6f:28:a1:9c:04
+Uploading stub...
+Running stub...
+Stub running...
+Changing baud rate to 921600
+Changed.
+Configuring flash size... Auto-detected Flash size: 4MB
+Compressed 24576 bytes to 15420... Wrote 24576 bytes at 0x00001000 in 0.2 seconds
+Compressed 4096 bytes to 480... Wrote 4096 bytes at 0x00008000 in 0.1 seconds
+Writing esp_studio_app.bin at 0x00010000... (78%)</pre>
+        </article>
+
+      </section>
+
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const btn = document.getElementById('start-flash-btn');
+      const bar = document.getElementById('flash-progress-bar');
+      const pct = document.getElementById('flash-pct-badge');
+      const sub = document.getElementById('flash-status-sub');
+      const log = document.getElementById('esptool-log');
+
+      btn.addEventListener('click', () => {
+        bar.style.width = '100%';
+        pct.textContent = '100%';
+        pct.className = 'font-mono text-headline-md text-safe tabular-nums';
+        sub.textContent = 'Flash complete · SHA-256 verified (1,115 KB / 1,115 KB)';
+        log.textContent += '\nWrote 1113088 bytes (714210 compressed) at 0x00010000 in 8.1 seconds\nHash of data verified.\nLeaving...\nHard resetting via RTS pin...';
+        log.scrollTop = log.scrollHeight;
+      });
+    })();
+  </script>
+</body>
+</html>
