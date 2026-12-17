@@ -4,13 +4,15 @@ INFO:     127.0.0.1:55232 - "GET /openapi.json HTTP/1.1" 200 OK
 INFO:     127.0.0.1:55233 - "OPTIONS /api/build HTTP/1.1" 200 OK
 INFO:     127.0.0.1:55234 - "OPTIONS /api/build HTTP/1.1" 400 Bad Request
 INFO:     127.0.0.1:55265 - "GET /api/health HTTP/1.1" 200 OK
- 200 OK
-INFO:     127.0.0.1:55083 - "GET /api/artifact/ce9713eeffe94fd69c0f0d814f05a306.bootloader.bin HTTP/1.1" 200 OK
-INFO:     127.0.0.1:55085 - "GET /api/artifact/ce9713eeffe94fd69c0f0d814f05a306.partitions.bin HTTP/1.1" 200 OK
-INFO:     127.0.0.1:55087 - "GET /api/artifact/ce9713eeffe94fd69c0f0d814f05a306.boot_app0.bin HTTP/1.1" 200 OK
-INFO:     127.0.0.1:55089 - "GET /api/bin/ce9713eeffe94fd69c0f0d814f05a306.bin HTTP/1.1" 200 OK
-INFO:     127.0.0.1:55104 - "POST /api/build HTTP/1.1" 201 Created
-INFO:     127.0.0.1:55104 - "GET /api/manifest/dfa8516fedfb451f971d8cd055fc5e57.json HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56086 - "OPTIONS /api/build HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56108 - "GET /api/build HTTP/1.1" 405 Method Not Allowed
+INFO:     127.0.0.1:56108 - "GET /favicon.ico HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:56109 - "GET /api HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:56086 - "POST /api/build HTTP/1.1" 201 Created
+ INFO:     127.0.0.1:58448 - "GET /api/health HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:58450 - "GET /api/catalog HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:58452 - "GET /api/catalog HTTP/1.1" 503 Service Unavailable
+57.json HTTP/1.1" 200 OK
 INFO:     127.0.0.1:55104 - "GET /api/artifact/dfa8516fedfb451f971d8cd055fc5e57.bootloader.bin HTTP/1.1" 200 OK
 INFO:     127.0.0.1:55104 - "GET /api/artifact/dfa8516fedfb451f971d8cd055fc5e57.partitions.bin HTTP/1.1" 200 OK
 INFO:     127.0.0.1:55104 - "GET /api/artifact/dfa8516fedfb451f971d8cd055fc5e57.boot_app0.bin HTTP/1.1" 200 OK
