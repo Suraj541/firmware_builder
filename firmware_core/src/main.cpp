@@ -19,6 +19,8 @@
   #include "user_config.h"
 #endif
 
+#include "modules/device_state.h"
+
 // --------------------------------------------------------------------------- //
 // Connectivity
 // --------------------------------------------------------------------------- //
@@ -30,6 +32,12 @@
 #endif
 #ifdef FEATURE_ESP_NOW
   #include "modules/esp_now_mod.h"
+#endif
+#ifdef FEATURE_NET_SCANNER
+  #include "modules/wifi_ble_scanner_mod.h"
+#endif
+#if defined(FEATURE_ESPNOW_MESH) || defined(FEATURE_LORA_RADIO)
+  #include "modules/espnow_lora_mod.h"
 #endif
 #ifdef FEATURE_CAPTIVE_PORTAL
   #include "modules/captive_portal_mod.h"
@@ -82,12 +90,21 @@
 #ifdef FEATURE_TFT
   #include "modules/tft_mod.h"
 #endif
+#ifdef FEATURE_M5_UNIFIED
+  #include "modules/m5_hardware_mod.h"
+#endif
+#ifdef FEATURE_IR_REMOTE
+  #include "modules/ir_remote_mod.h"
+#endif
 
 // --------------------------------------------------------------------------- //
 // System
 // --------------------------------------------------------------------------- //
 #ifdef FEATURE_OTA
   #include "modules/ota_mod.h"
+#endif
+#ifdef FEATURE_WEB_PORTAL
+  #include "modules/web_file_portal_mod.h"
 #endif
 #ifdef FEATURE_DEEP_SLEEP
   #include "modules/deep_sleep_mod.h"
@@ -109,6 +126,11 @@ void setup() {
     deep_sleep_mod::capture_wake_reason();
   #endif
 
+  // 0. Unified M5Stack hardware / power hold before peripheral init.
+  #ifdef FEATURE_M5_UNIFIED
+    m5_hardware_mod::begin();
+  #endif
+
   // 1. Network bring-up first: telemetry, OTA and the portal all depend on it.
   #ifdef FEATURE_WIFI
     wifi_mod::begin();
@@ -123,6 +145,15 @@ void setup() {
   #endif
   #ifdef FEATURE_ESP_NOW
     esp_now_mod::begin();
+  #endif
+  #ifdef FEATURE_NET_SCANNER
+    wifi_ble_scanner_mod::begin();
+  #endif
+  #ifdef FEATURE_ESPNOW_MESH
+    espnow_mesh_mod::begin();
+  #endif
+  #ifdef FEATURE_LORA_RADIO
+    lora_radio_mod::begin();
   #endif
 
   // 3. Local I/O: outputs before inputs so an actuator is never left floating.
@@ -140,6 +171,9 @@ void setup() {
   #endif
   #ifdef FEATURE_TFT
     tft_mod::begin();
+  #endif
+  #ifdef FEATURE_IR_REMOTE
+    ir_remote_mod::begin();
   #endif
 
   // 4. Sensors.
@@ -172,6 +206,9 @@ void setup() {
   #ifdef FEATURE_OTA
     ota_mod::begin();
   #endif
+  #ifdef FEATURE_WEB_PORTAL
+    web_file_portal_mod::begin();
+  #endif
 
   // 6. Arm wake sources last: the timer should not start counting while the
   //    rest of setup is still running.
@@ -186,6 +223,7 @@ void setup() {
 // Builds one JSON telemetry line from whatever sensors are enabled and pushes
 // it over every enabled transport. Kept in one place so adding a transport
 // does not mean re-deriving the payload.
+#if defined(FEATURE_MQTT) || defined(FEATURE_WEBSOCKET)
 static void publish_telemetry() {
   char payload[192];
   float t = NAN;
@@ -227,6 +265,7 @@ static void publish_telemetry() {
     websocket_mod::send(payload);
   #endif
 }
+#endif
 
 
 void loop() {
@@ -241,6 +280,15 @@ void loop() {
   #endif
   #ifdef FEATURE_ESP_NOW
     esp_now_mod::loop();
+  #endif
+  #ifdef FEATURE_NET_SCANNER
+    wifi_ble_scanner_mod::loop();
+  #endif
+  #ifdef FEATURE_ESPNOW_MESH
+    espnow_mesh_mod::loop();
+  #endif
+  #ifdef FEATURE_LORA_RADIO
+    lora_radio_mod::loop();
   #endif
 
   #ifdef FEATURE_DHT22
@@ -271,6 +319,12 @@ void loop() {
   #ifdef FEATURE_TFT
     tft_mod::loop();
   #endif
+  #ifdef FEATURE_M5_UNIFIED
+    m5_hardware_mod::loop();
+  #endif
+  #ifdef FEATURE_IR_REMOTE
+    ir_remote_mod::loop();
+  #endif
 
   #ifdef FEATURE_SD_LOGGER
     sd_logger_mod::loop();
@@ -286,6 +340,9 @@ void loop() {
   #endif
   #ifdef FEATURE_OTA
     ota_mod::loop();
+  #endif
+  #ifdef FEATURE_WEB_PORTAL
+    web_file_portal_mod::loop();
   #endif
   #ifdef FEATURE_DEEP_SLEEP
     deep_sleep_mod::loop();
