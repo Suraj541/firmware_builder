@@ -1,0 +1,5 @@
+node_modules/
+.next/
+.pio/
+__pycache__/
+backend/compiled_bins/
