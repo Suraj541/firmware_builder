@@ -1,0 +1,25 @@
+
+> frontend@0.1.0 dev
+> next dev
+
+▲ Next.js 16.5.3 (Turbopack)
+- Local:         http://localhost:3000
+- Network:       http://172.30.128.1:3000
+✓ Ready in 855ms
+✓ Running next.config.ts took 152ms
+
+○ Compiling / ...
+ GET / 200 in 464ms (next.js: 257ms, application-code: 207ms)
+ GET / 200 in 74ms (next.js: 3ms, application-code: 71ms)
+✓ Compiled in 88ms
+✓ Compiled in 1655ms
+✓ Compiled in 1451ms
+ GET / 200 in 41ms (next.js: 3ms, application-code: 39ms)
+ GET / 200 in 40ms (next.js: 1.5ms, application-code: 39ms)
+ GET / 200 in 43ms (next.js: 2ms, application-code: 40ms)
+ GET / 200 in 45ms (next.js: 1.4ms, application-code: 44ms)
+ GET / 200 in 42ms (next.js: 1.7ms, application-code: 40ms)
+ GET / 200 in 40ms (next.js: 1.1ms, application-code: 39ms)
+ GET / 200 in 56ms (next.js: 1.7ms, application-code: 54ms)
+ GET / 200 in 42ms (next.js: 1.3ms, application-code: 40ms)
+ GET / 200 in 63ms (next.js: 5ms, application-code: 58ms)
