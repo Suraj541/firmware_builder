@@ -58,6 +58,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+import board_flash
+
 # --------------------------------------------------------------------------- #
 # Configuration
 # --------------------------------------------------------------------------- #
@@ -87,11 +89,12 @@ MAX_PIO_LOG_CHARS = 4096
 MAX_FEATURES = 24
 MAX_CONFIG_FIELDS = 48
 
-# esp-web-tools flash offsets. The ESP32 application image starts after the
-# bootloader (0x1000) and partition table (0x8000); the ESP8266 image is
-# flashed at 0x0. Every ESP32 family (S2/S3/C3/C5/C6) shares the ESP32 layout,
-# so the offsets are keyed by chip family and the *shape* is decided by
-# ESP32_FAMILIES below.
+# esp-web-tools flash offsets. The *application* image is always at 0x10000 on
+# every ESP32 family and at 0x0 on ESP8266. The second-stage bootloader is NOT
+# uniform: it sits at 0x0 on S3/C3/C6/H2, 0x2000 on C5/P4 and 0x1000 on
+# ESP32/S2. board_flash.py owns that table (sourced from the Arduino
+# framework's platformio-build.py); this mapping is only the app offset used to
+# validate a job's chip family.
 FLASH_OFFSETS = {
     "ESP32": 0x10000,
     "ESP32-S2": 0x10000,
@@ -106,15 +109,9 @@ FLASH_OFFSETS = {
 }
 
 # Families that boot through a second-stage bootloader plus a partition table
-# and therefore need bootloader.bin / partitions.bin / boot_app0.bin flashed
-# alongside the app. ESP8266 has a single combined image.
-ESP32_FAMILIES = frozenset(name for name in FLASH_OFFSETS if name.startswith("ESP32"))
-
-# A blank ESP32 needs the bootloader and partition table as well as the app.
-# boot_app0.bin seeds otadata so an OTA-capable layout boots app0; it ships
-# with the Arduino framework rather than the build output.
-BOOT_PARTS = (("bootloader", "bootloader.bin", 0x1000), ("partitions", "partitions.bin", 0x8000))
-BOOT_APP0 = ("boot_app0", "boot_app0.bin", 0xE000)
+# and therefore need bootloader.bin / partitions.bin (and, for OTA layouts,
+# boot_app0.bin) flashed alongside the app. ESP8266 has a single combined image.
+ESP32_FAMILIES = board_flash.ESP32_FAMILIES
 
 logger = logging.getLogger("firmware.compiler")
 logging.basicConfig(
@@ -688,6 +685,20 @@ def resolve_request(req: BuildRequest, catalog: Dict[str, Any]) -> ResolvedBuild
     by_id = {f["id"]: f for f in catalog["features"]}
     partition = resolve_partition(feature_ids, catalog)
 
+    # Some catalog boards are documented but not compilable on the installed
+    # PlatformIO platform (e.g. ESP32-P4: espressif32 9.x ships no board JSON).
+    # Fail with a precise, actionable 400 instead of an opaque compiler error
+    # twenty minutes into a build.
+    if board.get("buildable", True) is False:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": "board is not buildable on this host",
+                "board_id": req.board_id,
+                "notes": board.get("notes", ""),
+            },
+        )
+
     # The optional `platform` field is advisory: if supplied it must agree with
     # the catalog, which remains the only source used to render platformio.ini.
     if req.platform is not None and req.platform != board["platform"]:
@@ -949,35 +960,37 @@ def compile_firmware(resolved: ResolvedBuild, catalog: Dict[str, Any]) -> str:
         bin_dst = OUTPUT_DIR / f"{job_id}.bin"
         shutil.copy2(bin_src, bin_dst)
 
-        # ESP32 additionally needs the bootloader, partition table and a seeded
-        # otadata block to boot on a blank board; ESP8266's image is whole.
+        # Every ESP32 family needs its bootloader, partition table and (for OTA
+        # layouts) a seeded otadata block to boot on a blank chip; ESP8266's
+        # image is already a single combined binary. The bootloader offset is
+        # chip-specific (0x0 on S3/C3/C6/H2, 0x2000 on C5/P4) -- board_flash.py
+        # owns that table.
         artifacts = {"app": bin_dst.name}
-        if board["chip_family"] == "ESP32":
+        chip_family = board["chip_family"]
+        if board_flash.is_esp32(chip_family):
             build_dir = bin_src.parent
-            for name, filename, _offset in BOOT_PARTS:
+            for name, filename, _offset in board_flash.boot_artifacts(chip_family):
                 src = build_dir / filename
                 if not src.is_file():
-                    raise BuildFailure(f"build succeeded but {filename} is missing", status=500)
+                    raise BuildFailure(
+                        f"build succeeded but {filename} is missing", status=500
+                    )
                 dst = OUTPUT_DIR / f"{job_id}.{name}.bin"
                 shutil.copy2(src, dst)
                 artifacts[name] = dst.name
-            boot_app0 = next(
-                (
-                    p
-                    for p in sorted(
-                        (Path.home() / ".platformio" / "packages").glob(
-                            "framework-arduinoespressif32*/tools/partitions/boot_app0.bin"
-                        )
+
+            if board_flash.needs_boot_app0(
+                chip_family, bool(resolved.partition.get("ota_capable"))
+            ):
+                boot_app0 = board_flash.framework_boot_app0()
+                if boot_app0 is None:
+                    raise BuildFailure(
+                        "boot_app0.bin not found in the Arduino framework package",
+                        status=500,
                     )
-                    if p.is_file()
-                ),
-                None,
-            )
-            if boot_app0 is None:
-                raise BuildFailure("boot_app0.bin not found in the Arduino framework package", status=500)
-            dst = OUTPUT_DIR / f"{job_id}.boot_app0.bin"
-            shutil.copy2(boot_app0, dst)
-            artifacts[BOOT_APP0[0]] = dst.name
+                dst = OUTPUT_DIR / f"{job_id}.boot_app0.bin"
+                shutil.copy2(boot_app0, dst)
+                artifacts["boot_app0"] = dst.name
 
         # Sidecar metadata so the manifest can be served without a database and
         # without trusting anything from the client.
@@ -1178,16 +1191,19 @@ def get_manifest(job_id: str, request: Request) -> JSONResponse:
     label = meta.get("board_name") or meta.get("board_id") or "firmware"
     artifacts = meta.get("artifacts") or {"app": f"{job_id}.bin"}
 
-    # Flash every image a blank board needs, in offset order. ESP8266 has a
-    # single combined image; ESP32 needs bootloader + partitions + boot_app0
-    # ahead of the app.
-    app_part = (artifacts["app"], FLASH_OFFSETS[chip_family])
-    layout = [app_part]
-    if chip_family in ESP32_FAMILIES and all(
-        name in artifacts for name, _file, _offset in BOOT_PARTS
-    ) and BOOT_APP0[0] in artifacts:
-        layout = [(artifacts[name], offset) for name, _file, offset in BOOT_PARTS]
-        layout += [(artifacts[BOOT_APP0[0]], BOOT_APP0[2]), app_part]
+    # Flash every image a blank chip needs, at the chip's real offsets.
+    # board_flash.flash_layout owns the rule: ESP8266 is one image at 0x0;
+    # ESP32-family chips need bootloader (0x0/0x1000/0x2000 depending on MCU),
+    # partition table at 0x8000, boot_app0 at 0xE000 for OTA tables, app at
+    # 0x10000. Flashing an S3/C3/C6/H2 bootloader at 0x1000 bricks the boot.
+    layout = board_flash.flash_layout(
+        chip_family,
+        artifacts,
+        ota_capable=bool(meta.get("ota_capable")),
+    )
+    if not layout:
+        logger.error("job %s has no flashable artifacts", job_id)
+        raise HTTPException(status_code=500, detail="job has no artifacts")
 
     manifest = {
         "name": f"{label} ({', '.join(features) if features else 'base'})",
