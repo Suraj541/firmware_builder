@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import {
   EMPTY_SETTINGS,
   SETTINGS_STORAGE_KEY,
@@ -15,40 +15,81 @@ export interface AiSettingsStore {
   clear: () => void;
 }
 
+const listeners = new Set<() => void>();
+let cachedRaw: string | null | undefined;
+let cachedSettings: AiSettings = EMPTY_SETTINGS;
+
+function notify(): void {
+  for (const listener of listeners) listener();
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === SETTINGS_STORAGE_KEY) {
+      cachedRaw = undefined;
+      listener();
+    }
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+function getSnapshot(): AiSettings {
+  let raw: string | null = null;
+  try {
+    raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+  } catch {
+    // Private mode / storage disabled: fall back to in-memory cache.
+    return cachedSettings;
+  }
+  if (raw !== cachedRaw) {
+    cachedRaw = raw;
+    cachedSettings = parseSettings(raw) ?? EMPTY_SETTINGS;
+  }
+  return cachedSettings;
+}
+
+function getServerSnapshot(): AiSettings | null {
+  return null;
+}
+
 /**
- * localStorage-backed settings. Reads happen in an effect (never during render)
- * so the server-rendered HTML and the first client paint agree, and a corrupt or
- * tampered entry degrades to "unconfigured" instead of throwing.
+ * localStorage-backed settings. Reads via useSyncExternalStore (returning null
+ * on the server snapshot) so SSR HTML and the first client paint agree, and a
+ * corrupt or tampered entry degrades to "unconfigured" instead of throwing.
  */
 export function useAiSettings(): AiSettingsStore {
-  const [settings, setSettings] = useState<AiSettings | null>(null);
-
-  useEffect(() => {
-    let stored: string | null = null;
-    try {
-      stored = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
-    } catch {
-      // Private mode / storage disabled: fall through to unconfigured.
-    }
-    setSettings(parseSettings(stored) ?? EMPTY_SETTINGS);
-  }, []);
+  const settings = useSyncExternalStore(
+    subscribe,
+    getSnapshot,
+    getServerSnapshot,
+  );
 
   const save = useCallback((next: AiSettings) => {
-    setSettings(next);
+    const serialized = JSON.stringify(next);
+    cachedRaw = serialized;
+    cachedSettings = next;
     try {
-      window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
+      window.localStorage.setItem(SETTINGS_STORAGE_KEY, serialized);
     } catch {
       // Quota or disabled storage: keep the in-memory value for this session.
     }
+    notify();
   }, []);
 
   const clear = useCallback(() => {
-    setSettings(EMPTY_SETTINGS);
+    cachedRaw = null;
+    cachedSettings = EMPTY_SETTINGS;
     try {
       window.localStorage.removeItem(SETTINGS_STORAGE_KEY);
     } catch {
       // ignore
     }
+    notify();
   }, []);
 
   return { settings, save, clear };
