@@ -1,11 +1,188 @@
 @import "tailwindcss";
 
+/*
+  "Bench instrument" design language.
+  Graphite chassis, phosphor-green CRT accent, amber for caution, flare for
+  faults. Mono-forward typography reads like lab equipment silkscreen.
+*/
+@theme {
+  --color-bench-950: #060908;
+  --color-bench-925: #090d0b;
+  --color-bench-900: #0c1210;
+  --color-bench-850: #101815;
+  --color-bench-800: #151f1a;
+  --color-bench-700: #1e2b24;
+  --color-bench-600: #2b3d33;
+  --color-bench-500: #3d5447;
+
+  --color-phosphor: #5ef08d;
+  --color-phosphor-soft: #35a862;
+  --color-amber: #ffb347;
+  --color-flare: #ff5d5d;
+
+  --color-ink: #e6f0ea;
+  --color-ink-dim: #8ba396;
+  --color-ink-faint: #5b7266;
+}
+
 @theme inline {
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-body {
-  font-family: var(--font-sans), system-ui, sans-serif;
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    font-family: var(--font-sans), system-ui, sans-serif;
+    background-color: var(--color-bench-950);
+    color: var(--color-ink);
+    /* Hairline measurement grid, like graticule lines on a scope face. */
+    background-image:
+      linear-gradient(to right, rgba(94, 240, 141, 0.032) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(94, 240, 141, 0.032) 1px, transparent 1px);
+    background-size: 44px 44px;
+    background-position: center top;
+  }
+
+  /* A single soft phosphor bloom behind the header. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: -20% 0 auto 0;
+    height: 60vh;
+    pointer-events: none;
+    z-index: 0;
+    background: radial-gradient(
+      60% 50% at 50% 0%,
+      rgba(94, 240, 141, 0.09),
+      transparent 70%
+    );
+  }
+
+  ::selection {
+    background: rgba(94, 240, 141, 0.28);
+    color: #ffffff;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-phosphor);
+    outline-offset: 2px;
+  }
+
+  /* Thin instrument scrollbars. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-bench-600) transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: var(--color-bench-600);
+    border-radius: 99px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
 }
+
+@layer utilities {
+  /* Silkscreen label: small, tracked-out, uppercase. */
+  .label-silk {
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-size: 0.625rem;
+    line-height: 1;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--color-ink-faint);
+  }
+
+  .panel {
+    border: 1px solid var(--color-bench-700);
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.018), transparent 40%),
+      var(--color-bench-900);
+    border-radius: 0.75rem;
+  }
+
+  /* Faint inner bevel, so panels read as inset hardware rather than cards. */
+  .panel-inset {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.035),
+      0 1px 2px rgba(0, 0, 0, 0.5);
+  }
+
+  .led {
+    box-shadow:
+      0 0 0 1px rgba(0, 0, 0, 0.6),
+      0 0 10px 1px currentColor;
+  }
+
+  /* Fade the console log's bottom edge instead of hard-clipping it. */
+  .console-fade {
+    mask-image: linear-gradient(to bottom, transparent, black 8px);
+  }
+
+  @keyframes stage-pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.35;
+    }
+  }
+  .stage-pulse {
+    animation: stage-pulse 1.4s ease-in-out infinite;
+  }
+
+  @keyframes sweep {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(320%);
+    }
+  }
+  .sweep::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 30%;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      rgba(94, 240, 141, 0.55),
+      transparent
+    );
+    animation: sweep 1.25s ease-in-out infinite;
+  }
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  .rise {
+    animation: rise 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .stage-pulse,
+    .sweep::after,
+    .rise {
+      animation: none !important;
+    }
+  }
+}
+
 
