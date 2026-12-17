@@ -137,7 +137,9 @@ QEMU_SETUP_DONE = "=== setup complete ==="
 # correct on silicon. Such a build is reported as "skipped" (with the captured
 # UART) rather than failed, so the pipeline never blocks a good image on a
 # limitation of the simulator.
-QEMU_RADIO_FEATURES = frozenset({"wifi", "mqtt", "ota", "ble", "esp_now", "wifi_portal"})
+QEMU_RADIO_FEATURES = frozenset(
+    {"wifi", "mqtt", "ota", "ble_beacon", "esp_now", "captive_portal"}
+)
 QEMU_RADIO_ASSERT = "phy_module_has_clock_bits"
 
 # esp-web-tools flash offsets. The *application* image is always at 0x10000 on
@@ -792,14 +794,20 @@ def resolve_request(req: BuildRequest, catalog: Dict[str, Any]) -> ResolvedBuild
             detail={"error": "missing required config", "missing": missing},
         )
 
-    # OLED falls back to the board's default I2C pins when omitted.
+    # I2C modules (OLED, BME280, MPU6050) fall back to the board's default
+    # I2C pins when omitted.
     merged: Dict[str, Any] = dict(req.config)
     i2c_defaults = board.get("default_i2c", {}) or {}
-    if "oled" in feature_ids:
-        if "oled_sda" not in merged and "sda" in i2c_defaults:
-            merged["oled_sda"] = i2c_defaults["sda"]
-        if "oled_scl" not in merged and "scl" in i2c_defaults:
-            merged["oled_scl"] = i2c_defaults["scl"]
+    for feat_id, sda_key, scl_key in (
+        ("oled", "oled_sda", "oled_scl"),
+        ("bme280", "bme_sda", "bme_scl"),
+        ("mpu6050", "mpu_sda", "mpu_scl"),
+    ):
+        if feat_id in feature_ids:
+            if sda_key not in merged and "sda" in i2c_defaults:
+                merged[sda_key] = i2c_defaults["sda"]
+            if scl_key not in merged and "scl" in i2c_defaults:
+                merged[scl_key] = i2c_defaults["scl"]
 
     # Render every supplied value through its typed rule.
     defines: List[Tuple[str, str]] = []
@@ -1288,15 +1296,22 @@ def simulate_in_qemu(
     return result
 
 
-def compile_firmware(resolved: ResolvedBuild, catalog: Dict[str, Any]) -> str:
-    """Compile the configuration in a temp dir; return the new job id.
+def compile_firmware(
+    resolved: ResolvedBuild, catalog: Dict[str, Any]
+) -> Tuple[str, Dict[str, Any]]:
+    """Compile the configuration in a temp dir; return (job id, simulation).
 
     The workspace is created with tempfile.mkdtemp() (mode 0700, unpredictable
     name) and removed in a `finally` block so a failed or timed-out build cannot
     leak a tree of source files.
+
+    The second element is the QEMU simulation result from simulate_in_qemu():
+    a dict with status/summary/log/uart/machine. A simulation that *failed* has
+    already raised BuildFailure, so a returned result is "passed" or "skipped".
     """
     board = resolved.board
     env_name = board["board_id"]
+    chip_family = board["chip_family"]
     temp_dir = Path(tempfile.mkdtemp(prefix="esp_build_"))
     job_id = uuid.uuid4().hex
 
@@ -1359,7 +1374,6 @@ def compile_firmware(resolved: ResolvedBuild, catalog: Dict[str, Any]) -> str:
         # chip-specific (0x0 on S3/C3/C6/H2, 0x2000 on C5/P4) -- board_flash.py
         # owns that table.
         artifacts = {"app": bin_dst.name}
-        chip_family = board["chip_family"]
         if board_flash.is_esp32(chip_family):
             build_dir = bin_src.parent
             for name, filename, _offset in board_flash.boot_artifacts(chip_family):
@@ -1470,6 +1484,139 @@ def _escaped_origin(request: Request) -> str:
 
 
 # --------------------------------------------------------------------------- #
+# Four-stage pipeline response
+# --------------------------------------------------------------------------- #
+#
+# The UI renders a fixed four-stage console. The stage ids match the frontend's
+# StageId union ("validate" | "compile" | "boot" | "flash") so the client can
+# map them directly onto its existing reducer.
+
+STAGE_VALIDATE = "validate"
+STAGE_COMPILE = "compile"
+STAGE_BOOT = "boot"
+STAGE_FLASH = "flash"
+
+
+def _stage(stage_id: str, label: str, status: str, summary: str, log: List[str]) -> Dict[str, Any]:
+    return {
+        "id": stage_id,
+        "label": label,
+        "status": status,          # "success" | "warning" | "error" | "skipped"
+        "summary": summary,
+        "log": log[:80],
+    }
+
+
+def _validation_stage(resolved: ResolvedBuild) -> Dict[str, Any]:
+    """Stage 1. Validation already ran in resolve_request(); report what it proved."""
+    board = resolved.board
+    log = [
+        f"board {board['board_id']} ({board.get('chip_family', '?')}) "
+        f"from features_catalog.json",
+        f"features resolved: {', '.join(resolved.feature_ids) or 'none'}",
+        f"partition rule -> {resolved.partition['file']} "
+        f"({'OTA-capable' if resolved.partition.get('ota_capable') else 'single slot'})",
+        f"{len(resolved.defines)} config macro(s) validated and rendered",
+    ]
+    return _stage(
+        STAGE_VALIDATE,
+        "AI Rule Validation",
+        "success",
+        f"{len(resolved.feature_ids)} feature(s) · {resolved.partition['file']}",
+        log,
+    )
+
+
+def _compile_stage(resolved: ResolvedBuild) -> Dict[str, Any]:
+    return _stage(
+        STAGE_COMPILE,
+        "PlatformIO Compile",
+        "success",
+        f"firmware.bin built · {resolved.partition['file']}",
+        [
+            f"pio run ({resolved.board['board_id']})",
+            f"partition table {resolved.partition['file']} applied",
+        ],
+    )
+
+
+def _boot_stage(simulation: Dict[str, Any]) -> Dict[str, Any]:
+    """Stage 3. "skipped" maps to the UI's "warning" tone: not a failure."""
+    status = simulation["status"]
+    ui_status = {"passed": "success", "failed": "error", "skipped": "warning"}[status]
+    return _stage(
+        STAGE_BOOT,
+        "QEMU Simulation Boot Test",
+        ui_status,
+        simulation["summary"] or status,
+        list(simulation["log"]) + _uart_lines(simulation.get("uart", "")),
+    )
+
+
+def _uart_lines(uart: str, limit: int = 24) -> List[str]:
+    """Render the captured UART as prefixed log lines for the console."""
+    lines = [ln.rstrip() for ln in (uart or "").splitlines() if ln.strip()]
+    return [f"uart| {ln}" for ln in lines[-limit:]]
+
+
+def _flash_stage(job_id: str, simulation: Dict[str, Any]) -> Dict[str, Any]:
+    """Stage 4. Always ready: a simulation limitation never blocks flashing."""
+    summary = "Ready to flash over Web Serial"
+    if simulation["status"] == "skipped":
+        summary = "Ready to flash (simulation skipped)"
+    return _stage(
+        STAGE_FLASH,
+        "Ready to Flash",
+        "success",
+        summary,
+        [
+            f"manifest /api/manifest/{job_id}.json",
+            f"bin      /api/bin/{job_id}.bin",
+        ],
+    )
+
+
+def build_pipeline(
+    resolved: ResolvedBuild, job_id: str, simulation: Dict[str, Any]
+) -> List[Dict[str, Any]]:
+    """The four console stages, in order."""
+    return [
+        _validation_stage(resolved),
+        _compile_stage(resolved),
+        _boot_stage(simulation),
+        _flash_stage(job_id, simulation),
+    ]
+
+
+def build_response(
+    resolved: ResolvedBuild, job_id: str, simulation: Dict[str, Any]
+) -> Dict[str, Any]:
+    """Full response body shared by /api/build and /api/ai-validate-and-build.
+
+    `stages` is the four-stage log the console renders. The flat keys
+    (job_id / features / partition / manifest_url / bin_url) are preserved so
+    the existing BuildResult consumers keep working unchanged.
+    """
+    return {
+        "job_id": job_id,
+        "board_id": resolved.board["board_id"],
+        "board_name": resolved.board.get("name", resolved.board["board_id"]),
+        "chip_family": resolved.board["chip_family"],
+        "features": resolved.feature_ids,
+        "partition": resolved.partition["file"],
+        "ota_capable": bool(resolved.partition.get("ota_capable")),
+        "manifest_url": f"/api/manifest/{job_id}.json",
+        "bin_url": f"/api/bin/{job_id}.bin",
+        "simulation": {
+            "status": simulation["status"],
+            "summary": simulation["summary"],
+            "machine": simulation["machine"],
+        },
+        "stages": build_pipeline(resolved, job_id, simulation),
+    }
+
+
+# --------------------------------------------------------------------------- #
 # Endpoints
 # --------------------------------------------------------------------------- #
 
@@ -1496,12 +1643,33 @@ def get_catalog() -> JSONResponse:
 
 @app.post("/api/build", status_code=201)
 def build(req: BuildRequest) -> JSONResponse:
-    """Validate, compile in a temp dir, store firmware.bin, and return the job.
+    """Validate, compile, simulate in QEMU, store artifacts, return the job.
 
-    400 is returned for a request the catalog rejects (nothing is compiled), 504
-    if the compiler runs too long, and 500 for a host misconfiguration. Only a
-    bounded tail of compiler output is echoed back, and no filesystem paths are
-    disclosed.
+    Response carries the four pipeline stages (validation -> compile -> QEMU
+    boot test -> ready to flash) plus the flat job fields the existing UI reads.
+    """
+    return _run_build(req)
+
+
+@app.post("/api/ai-validate-and-build", status_code=201)
+def ai_validate_and_build(req: BuildRequest) -> JSONResponse:
+    """Alias for /api/build under the name the AI pipeline UI uses.
+
+    Identical contract: the same validation, the same compile, the same QEMU
+    boot test, and the same four-stage `stages` array. Kept as a distinct route
+    so the console's stage-1 ("AI Rule Validation") wiring has a matching
+    endpoint without changing the behaviour of the older /api/build callers.
+    """
+    return _run_build(req)
+
+
+def _run_build(req: BuildRequest) -> JSONResponse:
+    """Shared implementation for both build endpoints.
+
+    400 is returned for a request the catalog rejects (nothing is compiled) or
+    for an image that compiles but panics in QEMU; 504 if the compiler runs too
+    long; 500 for a host misconfiguration. Only a bounded tail of compiler
+    output is echoed back, and no filesystem paths are disclosed.
     """
     try:
         catalog = load_catalog()
@@ -1514,7 +1682,7 @@ def build(req: BuildRequest) -> JSONResponse:
     resolved = resolve_request(req, catalog)
 
     try:
-        job_id = compile_firmware(resolved, catalog)
+        job_id, simulation = compile_firmware(resolved, catalog)
     except BuildFailure as exc:
         logger.warning("build failed (%s): %s", exc.status, exc.message)
         detail: Dict[str, Any] = {"error": exc.message}
@@ -1523,22 +1691,16 @@ def build(req: BuildRequest) -> JSONResponse:
         raise HTTPException(status_code=exc.status, detail=detail) from exc
 
     logger.info(
-        "build %s ok board=%s features=%s partition=%s",
+        "build %s ok board=%s features=%s partition=%s sim=%s",
         job_id,
         resolved.board["board_id"],
         ",".join(resolved.feature_ids) or "-",
         resolved.partition["file"],
+        simulation["status"],
     )
     return JSONResponse(
         status_code=201,
-        content={
-            "job_id": job_id,
-            "board_id": resolved.board["board_id"],
-            "features": resolved.feature_ids,
-            "partition": resolved.partition["file"],
-            "manifest_url": f"/api/manifest/{job_id}.json",
-            "bin_url": f"/api/bin/{job_id}.bin",
-        },
+        content=build_response(resolved, job_id, simulation),
     )
 
 
