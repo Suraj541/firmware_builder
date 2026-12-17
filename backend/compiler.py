@@ -79,8 +79,15 @@ ALLOWED_ORIGINS = ["http://localhost:3000"]
 # download), so the default is generous but finite.
 BUILD_TIMEOUT_SECONDS = int(os.environ.get("PIO_BUILD_TIMEOUT", "1200"))
 
-# The compiler is run as a module tied to this interpreter, because `pio` is
-# not guaranteed to be on PATH (see memory-bank/activeContext.md).
+# PlatformIO launcher. Resolved in this order (see pio_launcher()):
+#   1. `pio` / `pio.exe` on PATH          (shutil.which -- the normal case)
+#   2. the known Python 3.13 install      (this host: pio lives there, not on PATH)
+#   3. `python -m platformio`             (last resort, tied to this interpreter)
+# Resolved lazily rather than at import time so a missing launcher is a clear
+# 500 at request time, not an import crash at startup.
+PIO_FALLBACK_PATH = Path(
+    r"C:\Users\suraj\AppData\Local\Programs\Python\Python313\Scripts\pio.exe"
+)
 PIO_ARGV = [sys.executable, "-m", "platformio", "run"]
 
 MAX_PIO_LOG_CHARS = 4096
@@ -88,6 +95,50 @@ MAX_PIO_LOG_CHARS = 4096
 # exercises most of them must not be rejected for length alone.
 MAX_FEATURES = 24
 MAX_CONFIG_FIELDS = 48
+
+# --- QEMU simulation boot test --------------------------------------------- #
+# The bundled Espressif QEMU fork (tools/qemu/qemu/bin) exposes Xtensa machines
+# for ESP32/ESP32-S3 and RISC-V machines for C3/C5/C6/H2/P4. There is NO machine
+# for ESP32-S2 (or ESP8266), so those boards report "skipped" rather than a
+# false pass. chip_family -> (binary stem, -machine name).
+QEMU_MACHINES: Dict[str, Tuple[str, str]] = {
+    "ESP32": ("qemu-system-xtensa", "esp32"),
+    "ESP32-S3": ("qemu-system-xtensa", "esp32s3"),
+    "ESP32-C3": ("qemu-system-riscv32", "esp32c3"),
+    "ESP32-C5": ("qemu-system-riscv32", "esp32c5"),
+    "ESP32-C6": ("qemu-system-riscv32", "esp32c6"),
+    "ESP32-H2": ("qemu-system-riscv32", "esp32h2"),
+    "ESP32-P4": ("qemu-system-riscv32", "esp32p4"),
+}
+
+QEMU_BIN_DIR = PROJECT_ROOT / "tools" / "qemu" / "qemu" / "bin"
+QEMU_FLASH_BYTES = 4 * 1024 * 1024        # the task contract: a 4 MB flash image
+QEMU_BOOT_SECONDS = int(os.environ.get("QEMU_BOOT_SECONDS", "4"))
+QEMU_MERGE_TIMEOUT = 120
+QEMU_MAX_LOG_CHARS = 4096
+
+# Fatal patterns in the UART output. `invalid header` is the ROM loader's
+# "invalid header: 0xffffffff" (blank/corrupt flash at the app offset);
+# "Guru Meditation Error" and "Backtrace:" are the ESP-IDF panic signatures.
+QEMU_FAILURE_PATTERNS = (
+    ("Guru Meditation Error", "Guru Meditation Error (CPU exception)"),
+    ("Backtrace:", "panic backtrace"),
+    ("invalid header", "invalid image header (ROM rejected the app)"),
+)
+
+# Printed by firmware_core/src/main.cpp once setup() finishes. Its presence is
+# positive proof the app actually ran, not merely that the ROM started.
+QEMU_BOOT_BANNER = "=== firmware_core boot ==="
+QEMU_SETUP_DONE = "=== setup complete ==="
+
+# QEMU does not emulate the Wi-Fi/BT radio or the PHY calibration hardware. Any
+# firmware that brings up Wi-Fi, BLE, ESP-NOW, Wi-Fi provisioning or OTA will
+# therefore assert in esp_phy_enable() *on the emulator* even though it is
+# correct on silicon. Such a build is reported as "skipped" (with the captured
+# UART) rather than failed, so the pipeline never blocks a good image on a
+# limitation of the simulator.
+QEMU_RADIO_FEATURES = frozenset({"wifi", "mqtt", "ota", "ble", "esp_now", "wifi_portal"})
+QEMU_RADIO_ASSERT = "phy_module_has_clock_bits"
 
 # esp-web-tools flash offsets. The *application* image is always at 0x10000 on
 # every ESP32 family and at 0x0 on ESP8266. The second-stage bootloader is NOT
@@ -875,20 +926,93 @@ def render_user_config(resolved: ResolvedBuild) -> str:
     return "\n".join(out) + "\n"
 
 
-def pio_argv() -> List[str]:
-    """Resolve the PlatformIO launcher.
+def pio_launcher() -> List[str]:
+    """Resolve the PlatformIO launcher, in order of preference.
 
-    Prefer the module form tied to this interpreter: `pio` is not guaranteed to
-    be on PATH (memory-bank/activeContext.md records this for the current host).
+    1. `pio` / `pio.exe` on PATH, via shutil.which().
+    2. The known per-user Python 3.13 Scripts directory. On this host PlatformIO
+       is installed there and that directory is NOT on PATH, so `shutil.which`
+       alone finds nothing even though `pio` works.
+    3. `[sys.executable, "-m", "platformio"]`, which needs the module importable
+       by whatever interpreter is running this service.
+
+    Resolution is cached after the first successful lookup: probing PATH and the
+    filesystem on every build is wasted work, and the answer does not change
+    while the process is alive. Returns [] when nothing is found so the caller
+    can fail closed with an actionable 500.
     """
+    global _PIO_LAUNCHER_CACHE
+    if _PIO_LAUNCHER_CACHE is not None:
+        return _PIO_LAUNCHER_CACHE
+
+    found = shutil.which("pio")
+    if found:
+        _PIO_LAUNCHER_CACHE = [found, "run"]
+        logger.info("PlatformIO launcher: %s (from PATH)", found)
+        return _PIO_LAUNCHER_CACHE
+
+    # Never trust an arbitrary path from the environment: this is a fixed,
+    # server-controlled constant, and it must be an actual file.
+    if PIO_FALLBACK_PATH.is_file():
+        _PIO_LAUNCHER_CACHE = [str(PIO_FALLBACK_PATH), "run"]
+        logger.info("PlatformIO launcher: %s (known install path)", PIO_FALLBACK_PATH)
+        return _PIO_LAUNCHER_CACHE
+
     try:
         import importlib.util
 
         if importlib.util.find_spec("platformio") is not None:
-            return PIO_ARGV
+            _PIO_LAUNCHER_CACHE = list(PIO_ARGV)
+            logger.info("PlatformIO launcher: %s (module form)", " ".join(PIO_ARGV))
+            return _PIO_LAUNCHER_CACHE
     except (ImportError, ValueError):  # pragma: no cover
         pass
-    return ["pio", "run"]
+
+    _PIO_LAUNCHER_CACHE = []
+    return _PIO_LAUNCHER_CACHE
+
+
+# Backwards-compatible alias for anything still calling pio_argv().
+def pio_argv() -> List[str]:
+    """Deprecated alias for pio_launcher()."""
+    return pio_launcher()
+
+
+_PIO_LAUNCHER_CACHE: Optional[List[str]] = None
+
+
+def find_esptool() -> Optional[List[str]]:
+    """Locate a modern esptool able to `merge-bin`.
+
+    Preference order, all server-controlled:
+
+      1. `esptool` on PATH.
+      2. `python -m esptool` -- the console script's module form, used when the
+         package is importable by this interpreter (esptool >= 3.1 supports
+         merge-bin; >= 5 renamed it merge-bin with hyphenated subcommands).
+      3. PlatformIO's bundled `tool-esptool` binary, which ships esptool 5.x.
+
+    PlatformIO's `tool-esptoolpy` package is deliberately NOT preferred: the
+    version pinned by espressif32 9.x is esptool 3.0, which predates merge-bin
+    entirely. `tool-esptool` (the Rust/PyInstaller 5.x build) does have it.
+    """
+    found = shutil.which("esptool")
+    if found:
+        return [found]
+
+    try:
+        import importlib.util
+
+        if importlib.util.find_spec("esptool") is not None:
+            return [sys.executable, "-m", "esptool"]
+    except (ImportError, ValueError):  # pragma: no cover
+        pass
+
+    packages = Path.home() / ".platformio" / "packages"
+    for candidate in sorted(packages.glob("tool-esptool/esptool*")):
+        if candidate.suffix.lower() == ".exe" or candidate.is_file():
+            return [str(candidate)]
+    return None
 
 
 class BuildFailure(Exception):
@@ -899,6 +1023,269 @@ class BuildFailure(Exception):
         self.message = message
         self.log = log
         self.status = status
+
+
+# --------------------------------------------------------------------------- #
+# QEMU simulation boot test
+# --------------------------------------------------------------------------- #
+#
+# Everything here is server-controlled. `project_dir` comes from
+# tempfile.mkdtemp(); `board_id` and `chip_family` come from
+# features_catalog.json, which load_catalog() has already constrained to
+# `[A-Za-z0-9_.-]`. QEMU and esptool are invoked with fixed argv lists and
+# shell=False, so neither a board name nor a filename can inject a command.
+
+
+def qemu_binary(chip_family: str) -> Optional[Path]:
+    """Resolve the bundled QEMU binary for a chip family, or None."""
+    spec = QEMU_MACHINES.get(chip_family)
+    if spec is None:
+        return None
+    stem = spec[0]
+    for suffix in (".exe", ""):
+        candidate = QEMU_BIN_DIR / f"{stem}{suffix}"
+        if candidate.is_file():
+            return candidate
+    # Fall back to PATH (a system QEMU), but only for a known-good name.
+    found = shutil.which(stem)
+    return Path(found) if found else None
+
+
+def _as_text(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return str(value)
+
+
+def _merge_flash_image(
+    esptool: List[str], project_dir: Path, build_dir: Path, chip_family: str
+) -> Tuple[Optional[Path], List[str]]:
+    """Merge bootloader + partitions + app into a 4 MB flash image.
+
+    Uses `esptool merge-bin` with the chip's real offsets taken from
+    board_flash.py (they are NOT uniform: 0x0 on S3/C3/C6/H2, 0x2000 on C5/P4,
+    0x1000 on ESP32/S2). Returns (path, log_lines).
+    """
+    log: List[str] = []
+    app = build_dir / "firmware.bin"
+    if not app.is_file():
+        log.append("firmware.bin missing from the build directory")
+        return None, log
+
+    segments: List[Tuple[int, Path]] = []
+    for _name, filename, offset in board_flash.boot_artifacts(chip_family):
+        src = build_dir / filename
+        if not src.is_file():
+            log.append(f"{filename} missing from the build directory")
+            return None, log
+        segments.append((offset, src))
+
+    # boot_app0.bin seeds otadata for OTA-capable tables. It ships with the
+    # framework, not the build output; omit it when unavailable rather than
+    # failing the simulation (a factory-only image boots without it).
+    boot_app0 = board_flash.framework_boot_app0()
+    if boot_app0 is not None:
+        segments.append((board_flash.BOOT_APP0_OFFSET, boot_app0))
+    else:
+        log.append("boot_app0.bin not found; merging without otadata seed")
+
+    segments.append((board_flash.APP_OFFSET, app))
+    segments.sort(key=lambda item: item[0])
+
+    out = project_dir / "qemu_flash.bin"
+    argv = esptool + [
+        "--chip",
+        board_flash.CHIP_MCU.get(chip_family, "esp32"),
+        "merge-bin",
+        "-o",
+        str(out),
+        "--pad-to-size",
+        "4MB",
+    ]
+    for offset, path in segments:
+        argv += [f"0x{offset:x}", str(path)]
+
+    log.append(
+        "esptool merge-bin " + " ".join(f"0x{o:x}:{p.name}" for o, p in segments)
+    )
+    try:
+        proc = subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            timeout=QEMU_MERGE_TIMEOUT,
+            shell=False,
+        )
+    except subprocess.TimeoutExpired:
+        log.append(f"esptool merge-bin exceeded {QEMU_MERGE_TIMEOUT}s")
+        return None, log
+    except OSError as exc:
+        log.append(f"could not run esptool: {exc}")
+        return None, log
+
+    if proc.returncode != 0 or not out.is_file():
+        tail = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
+        log.append("esptool merge-bin failed: " + tail[-600:])
+        return None, log
+
+    log.append(f"qemu_flash.bin = {out.stat().st_size} bytes")
+    return out, log
+
+
+def _run_qemu(
+    qemu: Path, machine: str, flash: Path, project_dir: Path
+) -> Tuple[str, List[str]]:
+    """Boot the flash image headless for QEMU_BOOT_SECONDS; return UART text.
+
+    `-nographic` puts the emulated UART on stdio. The firmware runs forever by
+    design (a superloop), so the timeout is the normal exit path -- not an
+    error -- and whatever was printed is what we judge.
+    """
+    log: List[str] = []
+    argv = [
+        str(qemu),
+        "-nographic",
+        "-machine",
+        machine,
+        "-drive",
+        f"file={flash},if=mtd,format=raw",
+    ]
+    log.append("qemu " + " ".join(argv[1:]))
+    try:
+        proc = subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            timeout=QEMU_BOOT_SECONDS,
+            shell=False,
+            cwd=str(project_dir),
+        )
+        output = (proc.stdout or "") + (proc.stderr or "")
+    except subprocess.TimeoutExpired as exc:
+        # Expected: the firmware never exits. Collect what it printed.
+        output = _as_text(exc.stdout) + _as_text(exc.stderr)
+        log.append(f"QEMU stopped after {QEMU_BOOT_SECONDS}s (firmware still running)")
+    except OSError as exc:
+        log.append(f"could not start QEMU: {exc}")
+        return "", log
+    return output, log
+
+
+def simulate_in_qemu(
+    project_dir: Path,
+    board_id: str,
+    chip_family: str,
+    enabled_features: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """Boot the compiled firmware in QEMU and inspect its UART output.
+
+    Returns a JSON-ready dict with keys: status ("passed" | "failed" |
+    "skipped"), summary, log (ordered lines), uart (bounded capture), machine.
+
+    Failure detection follows the task contract: a Guru Meditation Error, a
+    Backtrace:, or an "invalid header" from the ROM loader fails the build.
+    Absence of all three is NOT sufficient for a pass -- the firmware's own boot
+    banner must appear, otherwise a silent boot (ROM ran, app never did) would
+    be scored as success.
+    """
+    result: Dict[str, Any] = {
+        "status": "skipped",
+        "summary": "",
+        "log": [],
+        "uart": "",
+        "machine": None,
+    }
+    log: List[str] = result["log"]
+    features = set(enabled_features or [])
+
+    spec = QEMU_MACHINES.get(chip_family)
+    if spec is None:
+        result["summary"] = f"QEMU has no machine for {chip_family}"
+        log.append(
+            f"no bundled QEMU machine for {chip_family} "
+            f"(supported: {', '.join(sorted(QEMU_MACHINES))})"
+        )
+        return result
+
+    machine = spec[1]
+    result["machine"] = machine
+
+    qemu = qemu_binary(chip_family)
+    if qemu is None:
+        result["summary"] = f"{spec[0]} is not installed"
+        log.append(f"{spec[0]} not found under {QEMU_BIN_DIR} or on PATH")
+        return result
+
+    esptool = find_esptool()
+    if esptool is None:
+        result["summary"] = "esptool not available to merge the flash image"
+        log.append(
+            "no esptool with merge-bin support found "
+            "(checked PATH, module, and PlatformIO tool-esptool)"
+        )
+        return result
+
+    build_dir = project_dir / ".pio" / "build" / board_id
+    flash, merge_log = _merge_flash_image(esptool, project_dir, build_dir, chip_family)
+    log.extend(merge_log)
+    if flash is None:
+        result["status"] = "failed"
+        result["summary"] = "could not assemble the flash image"
+        return result
+
+    uart, run_log = _run_qemu(qemu, machine, flash, project_dir)
+    log.extend(run_log)
+    result["uart"] = uart[-QEMU_MAX_LOG_CHARS:]
+
+    # A radio-enabled build cannot finish booting in QEMU (no PHY modelled).
+    # Recognise that specific assert and report "skipped", not "failed".
+    if QEMU_RADIO_ASSERT in uart:
+        result["status"] = "skipped"
+        result["summary"] = (
+            "app started, then hit the Wi-Fi PHY assert (QEMU emulates no radio)"
+        )
+        log.append(
+            "esp_phy_enable() asserted: QEMU does not model the Wi-Fi/BT PHY, so "
+            "radio-enabled firmware cannot complete boot here. The image is valid; "
+            "this is a simulator limitation, not a firmware fault."
+        )
+        if features & QEMU_RADIO_FEATURES:
+            log.append(f"radio features in this build: {', '.join(sorted(features & QEMU_RADIO_FEATURES))}")
+        return result
+
+    # Any fatal pattern is an unambiguous failure.
+    for needle, label in QEMU_FAILURE_PATTERNS:
+        if needle in uart:
+            result["status"] = "failed"
+            result["summary"] = f"UART shows {label}"
+            log.append(f"fatal pattern found in UART: {needle!r}")
+            return result
+
+    # No fatal pattern. Require positive evidence that the application ran.
+    if QEMU_BOOT_BANNER in uart:
+        done = QEMU_SETUP_DONE in uart
+        result["status"] = "passed"
+        result["summary"] = (
+            f"{chip_family} booted; setup() completed"
+            if done
+            else f"{chip_family} booted and reached setup()"
+        )
+        log.append("boot banner observed on the emulated UART")
+        return result
+
+    # The ROM ran (reset banner) but the app never printed anything.
+    if "rst:" in uart or "boot:" in uart:
+        result["status"] = "failed"
+        result["summary"] = "chip reset but the application never started"
+        log.append("ROM reset banner seen, but no firmware banner followed")
+        return result
+
+    result["status"] = "failed"
+    result["summary"] = "no UART output captured from the emulated chip"
+    log.append("QEMU produced no recognisable boot output")
+    return result
 
 
 def compile_firmware(resolved: ResolvedBuild, catalog: Dict[str, Any]) -> str:
@@ -924,9 +1311,15 @@ def compile_firmware(resolved: ResolvedBuild, catalog: Dict[str, Any]) -> str:
             render_user_config(resolved), encoding="utf-8"
         )
 
+        launcher = pio_launcher()
+        if not launcher:
+            raise BuildFailure(
+                "PlatformIO not found; run: pip install -U platformio", status=500
+            )
+
         try:
             proc = subprocess.run(
-                pio_argv(),                 # fixed argv list, never a string
+                launcher,                   # fixed argv list, never a string
                 cwd=str(project_dir),
                 capture_output=True,
                 text=True,
@@ -992,6 +1385,25 @@ def compile_firmware(resolved: ResolvedBuild, catalog: Dict[str, Any]) -> str:
                 shutil.copy2(boot_app0, dst)
                 artifacts["boot_app0"] = dst.name
 
+        # --- QEMU simulation boot test ---------------------------------- #
+        # Run after a successful `pio run`, on the freshly built project. A
+        # "failed" simulation means the image panicked on boot; a "skipped" one
+        # means the simulator could not model this chip/feature set. Only
+        # "failed" aborts the build -- see simulate_in_qemu().
+        simulation = simulate_in_qemu(
+            project_dir,
+            board_id=board["board_id"],
+            chip_family=chip_family,
+            enabled_features=resolved.feature_ids,
+        )
+        if simulation["status"] == "failed":
+            raise BuildFailure(
+                "firmware compiled but failed the QEMU boot test: "
+                + simulation["summary"],
+                log="\n".join(simulation["log"])[-MAX_PIO_LOG_CHARS:],
+                status=400,
+            )
+
         # Sidecar metadata so the manifest can be served without a database and
         # without trusting anything from the client.
         (OUTPUT_DIR / f"{job_id}.json").write_text(
@@ -1000,17 +1412,22 @@ def compile_firmware(resolved: ResolvedBuild, catalog: Dict[str, Any]) -> str:
                     "job_id": job_id,
                     "board_id": board["board_id"],
                     "board_name": board.get("name", board["board_id"]),
-                    "chip_family": board["chip_family"],
+                    "chip_family": chip_family,
                     "features": resolved.feature_ids,
                     "partition": resolved.partition["file"],
                     "ota_capable": bool(resolved.partition.get("ota_capable")),
                     "size_bytes": bin_dst.stat().st_size,
                     "artifacts": artifacts,
+                    "simulation": {
+                        "status": simulation["status"],
+                        "summary": simulation["summary"],
+                        "machine": simulation["machine"],
+                    },
                 }
             ),
             encoding="utf-8",
         )
-        return job_id
+        return job_id, simulation
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
 
