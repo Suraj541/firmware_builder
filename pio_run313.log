@@ -1,0 +1,4 @@
+Processing esp32dev_all (platform: espressif32; board: esp32dev; framework: arduino)
+--------------------------------------------------------------------------------
+Tool Manager: Installing platformio/toolchain-riscv32-esp @ 15.2.0+20251204
+Downloading 0% 10%
