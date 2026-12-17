@@ -1,6 +1,32 @@
+# Dependencies & build outputs
 node_modules/
 .next/
 .pio/
 __pycache__/
+*.py[cod]
+.pytest_cache/
+*.tsbuildinfo
 backend/compiled_bins/
+
+# Bundled local binaries (e.g. QEMU)
 tools/
+
+# Local IDE/agent mirror of .clinerules/
+.agent/
+
+# Temp logs, redirection captures, backups, and scratch scripts
+*.log
+*.log.*
+*.out
+*.err
+*.bak
+.b2.*
+.imp.*
+.sync.*
+.check_import.py
+.t_all.py
+backend/_selftest.py
+backend/_st.*
+backend/_uv.*
+frontend/_dev*
+frontend/dev.*
