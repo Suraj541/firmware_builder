@@ -26,6 +26,7 @@
 // Feature disabled: this header intentionally compiles to nothing.
 #else
 
+  #include <Network.h>
   #include <WiFi.h>
   #include <ESP32_NOW.h>
 
