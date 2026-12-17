@@ -44,22 +44,26 @@ from __future__ import annotations
 import json
 import logging
 import os
+import queue
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import uuid
+import zipfile
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 import ai_validator
 import board_flash
+import m5burner_ai
 import sim_verify
 
 # --------------------------------------------------------------------------- #
@@ -75,7 +79,7 @@ OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 # The SPA is the only permitted origin. Never "*": this endpoint spawns a
 # compiler and must not be callable from arbitrary web pages.
-ALLOWED_ORIGINS = ["http://localhost:3000"]
+ALLOWED_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
 # Bound the work. A cold ESP32 build can take minutes on first run (toolchain
 # download), so the default is generous but finite.
@@ -93,9 +97,8 @@ PIO_FALLBACK_PATH = Path(
 PIO_ARGV = [sys.executable, "-m", "platformio", "run"]
 
 MAX_PIO_LOG_CHARS = 4096
-# The catalog has 20 features across 5 categories; a "kitchen sink" build that
-# exercises most of them must not be rejected for length alone.
-MAX_FEATURES = 24
+# Allow kitchen-sink builds across all catalog features without length rejection.
+MAX_FEATURES = 32
 MAX_CONFIG_FIELDS = 48
 
 # --- QEMU / Simulation Verification ---------------------------------------- #
@@ -108,7 +111,17 @@ QEMU_BOOT_SECONDS = sim_verify.BOOT_TIMEOUT
 QEMU_BOOT_BANNER = sim_verify.BOOT_BANNER
 QEMU_SETUP_DONE = sim_verify.BOOT_SETUP_DONE
 QEMU_RADIO_FEATURES = frozenset(
-    {"wifi", "mqtt", "ota", "ble_beacon", "esp_now", "captive_portal"}
+    {
+        "wifi",
+        "mqtt",
+        "ota",
+        "ble_beacon",
+        "esp_now",
+        "captive_portal",
+        "net_scanner",
+        "espnow_mesh",
+        "web_portal",
+    }
 )
 QEMU_RADIO_ASSERT = "phy_module_has_clock_bits"
 
@@ -139,9 +152,9 @@ _CHIP_VARIANT_ALIASES: Dict[str, str] = {
 # Features incompatible with specific SoC radios (verified from platform JSONs).
 _UNSUPPORTED_FEATURES_BY_CHIP: Dict[str, frozenset[str]] = {
     "ESP32-S2": frozenset({"ble_beacon"}),
-    "ESP32-H2": frozenset({"wifi", "captive_portal", "mqtt", "http_webhook", "websocket", "ota", "esp_now"}),
-    "ESP32-P4": frozenset({"wifi", "captive_portal", "mqtt", "http_webhook", "websocket", "ota", "esp_now", "ble_beacon"}),
-    "ESP8266": frozenset({"ble_beacon", "esp_now"}),
+    "ESP32-H2": frozenset({"wifi", "captive_portal", "mqtt", "http_webhook", "websocket", "ota", "esp_now", "espnow_mesh", "web_portal"}),
+    "ESP32-P4": frozenset({"wifi", "captive_portal", "mqtt", "http_webhook", "websocket", "ota", "esp_now", "espnow_mesh", "ble_beacon", "net_scanner", "web_portal"}),
+    "ESP8266": frozenset({"ble_beacon", "esp_now", "espnow_mesh", "m5_unified", "net_scanner"}),
 }
 
 # esp-web-tools flash offsets. The *application* image is always at 0x10000 on
@@ -576,7 +589,50 @@ _CONFIG_RULES: Dict[str, Tuple[str, Any]] = {
     "sd_miso_pin": ("SD_MISO_PIN", lambda v, b: str(validate_gpio(v, b, "sd_miso_pin"))),
     "sd_mosi_pin": ("SD_MOSI_PIN", lambda v, b: str(validate_output_gpio(v, b, "sd_mosi_pin"))),
     "sd_log_interval_ms": ("SD_LOG_INTERVAL_MS", lambda v, b: f"{_bounded_int(v, 'sd_log_interval_ms', 1000, 3600000)}UL"),
+
+    # --- M5Stack / Diagnostics / RF / Web Portal ------------------------- #
+    "m5_refresh_ms": ("M5_REFRESH_MS", lambda v, b: f"{_bounded_int(v, 'm5_refresh_ms', 100, 60000)}UL"),
+    "net_scan_interval_ms": ("NET_SCAN_INTERVAL_MS", lambda v, b: f"{_bounded_int(v, 'net_scan_interval_ms', 3000, 3600000)}UL"),
+    "net_scan_ble_ms": ("NET_SCAN_BLE_MS", lambda v, b: f"{_bounded_int(v, 'net_scan_ble_ms', 1000, 30000)}UL"),
+    "ir_tx_pin": ("IR_TX_PIN", lambda v, b: str(validate_output_gpio(v, b, "ir_tx_pin"))),
+    "ir_rx_pin": ("IR_RX_PIN", lambda v, b: str(validate_gpio(v, b, "ir_rx_pin"))),
+    "espnow_mesh_channel": ("ESPNOW_MESH_CHANNEL", lambda v, b: str(_bounded_int(v, "espnow_mesh_channel", 1, 13))),
+    "espnow_mesh_peer_mac": ("ESPNOW_MESH_PEER_MAC", lambda v, b: _mac_bytes(v, "espnow_mesh_peer_mac")),
+    "espnow_mesh_interval_ms": ("ESPNOW_MESH_INTERVAL_MS", lambda v, b: f"{_bounded_int(v, 'espnow_mesh_interval_ms', 1000, 3600000)}UL"),
+    "lora_chip": ("LORA_CHIP_SX1276", lambda v, b: _lora_chip_flag(v)),
+    "lora_freq_mhz": ("LORA_FREQ_MHZ", lambda v, b: _lora_freq_mhz(v)),
+    "lora_cs_pin": ("LORA_CS_PIN", lambda v, b: str(validate_output_gpio(v, b, "lora_cs_pin"))),
+    "lora_dio1_pin": ("LORA_DIO1_PIN", lambda v, b: str(validate_gpio(v, b, "lora_dio1_pin"))),
+    "lora_rst_pin": ("LORA_RST_PIN", lambda v, b: str(validate_output_gpio(v, b, "lora_rst_pin"))),
+    "lora_busy_pin": ("LORA_BUSY_PIN", lambda v, b: str(validate_gpio(v, b, "lora_busy_pin"))),
+    "lora_sck_pin": ("LORA_SCK_PIN", lambda v, b: str(validate_output_gpio(v, b, "lora_sck_pin"))),
+    "lora_miso_pin": ("LORA_MISO_PIN", lambda v, b: str(validate_gpio(v, b, "lora_miso_pin"))),
+    "lora_mosi_pin": ("LORA_MOSI_PIN", lambda v, b: str(validate_output_gpio(v, b, "lora_mosi_pin"))),
+    "lora_interval_ms": ("LORA_INTERVAL_MS", lambda v, b: f"{_bounded_int(v, 'lora_interval_ms', 1000, 3600000)}UL"),
+    "web_portal_port": ("WEB_PORTAL_PORT", lambda v, b: str(_port(v, "web_portal_port"))),
+    "web_portal_ap_ssid": ("WEB_PORTAL_AP_SSID", lambda v, b: cpp_escape(_full_match(_RE_SSID, v, "web_portal_ap_ssid"))),
+    "web_portal_ap_pass": ("WEB_PORTAL_AP_PASS", lambda v, b: cpp_escape(_full_match(_RE_WIFI_PASS, v, "web_portal_ap_pass"))),
 }
+
+
+def _lora_chip_flag(value: Any) -> str:
+    """Validate lora_chip as 'sx1262' or 'sx1276'; emit 0 or 1 for LORA_CHIP_SX1276."""
+    text = _require_str(value, "lora_chip").strip().lower()
+    if text == "sx1262":
+        return "0"
+    if text == "sx1276":
+        return "1"
+    raise ValueError("lora_chip: expected 'sx1262' or 'sx1276'")
+
+
+def _lora_freq_mhz(value: Any) -> str:
+    """Validate sub-GHz LoRa carrier frequency (MHz); emit a canonical float literal."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("lora_freq_mhz: expected a numeric frequency in MHz")
+    freq = float(value)
+    if not 137.0 <= freq <= 1020.0:
+        raise ValueError("lora_freq_mhz: must be between 137.0 and 1020.0 MHz")
+    return f"{freq:.3f}f"
 
 
 def _bounded_int(value: Any, field: str, low: int, high: int) -> int:
@@ -722,6 +778,24 @@ class AiBuildRequest(BuildRequest):
         return cleaned or None
 
 
+class AiDiscoverMergeRequest(AiBuildRequest):
+    """Request payload for 5-step M5Burner discovery + AI synthesis & compile."""
+
+    requested_functions: List[str] = Field(default_factory=list, max_length=24)
+
+    @field_validator("requested_functions")
+    @classmethod
+    def _check_requested_functions(cls, v: List[str]) -> List[str]:
+        out: List[str] = []
+        for item in v:
+            if not isinstance(item, str):
+                raise ValueError("requested_functions entries must be strings")
+            cleaned = item.strip()
+            if cleaned:
+                out.append(cleaned[:120])
+        return out
+
+
 # --------------------------------------------------------------------------- #
 # Request resolution
 # --------------------------------------------------------------------------- #
@@ -856,7 +930,8 @@ def resolve_request(
         )
 
     # I2C modules (OLED, BME280, MPU6050) fall back to the board's default
-    # I2C pins when omitted.
+    # I2C pins when omitted. Similarly, IR Remote defaults ir_tx_pin to any
+    # built-in IR transmitter documented on the board when both IR pins are omitted.
     merged: Dict[str, Any] = dict(req.config)
     i2c_defaults = board.get("default_i2c", {}) or {}
     for feat_id, sda_key, scl_key in (
@@ -869,6 +944,25 @@ def resolve_request(
                 merged[sda_key] = i2c_defaults["sda"]
             if scl_key not in merged and "scl" in i2c_defaults:
                 merged[scl_key] = i2c_defaults["scl"]
+
+    built_in_pins = board.get("built_in_pins", {}) or {}
+    if "ir_remote" in feature_ids and "ir_tx_pin" not in merged and "ir_rx_pin" not in merged:
+        built_in_ir = built_in_pins.get("ir_tx")
+        if isinstance(built_in_ir, int):
+            merged["ir_tx_pin"] = built_in_ir
+        elif board.get("safe_gpio"):
+            used_pins = set(i2c_defaults.values()) if isinstance(i2c_defaults, dict) else set()
+            for cfg_k, cfg_v in merged.items():
+                if not isinstance(cfg_v, bool) and isinstance(cfg_v, int) and (
+                    cfg_k.endswith("_pin") or cfg_k.endswith("_sda") or cfg_k.endswith("_scl")
+                ):
+                    used_pins.add(cfg_v)
+            fallback_ir = next(
+                (p for p in board["safe_gpio"] if p not in used_pins),
+                None,
+            )
+            if fallback_ir is not None:
+                merged["ir_tx_pin"] = fallback_ir
 
     # Render every supplied value through its typed rule.
     defines: List[Tuple[str, str]] = []
@@ -960,6 +1054,11 @@ def render_platformio_ini(resolved: ResolvedBuild, catalog: Dict[str, Any]) -> s
         "    -std=gnu++17",
     ]
     lines += [f"    {flag}" for flag in flags]
+
+    if is_esp32:
+        lines += ["lib_ignore =", "    RPAsyncTCP", "    ESPAsyncTCP"]
+    else:
+        lines += ["lib_ignore =", "    RPAsyncTCP", "    AsyncTCP"]
 
     # Partition tables are an ESP32-only concept. ESP8266 uses a fixed flash
     # layout driven by the linker script, so emitting board_build.partitions for
@@ -1081,6 +1180,8 @@ def simulate_in_qemu(
     artifacts: Optional[Dict[str, str]] = None,
     ota_capable: bool = False,
     max_app_bytes: Optional[int] = None,
+    flash_size_mb: int = 4,
+    cdc_on_boot: bool = False,
 ) -> Dict[str, Any]:
     """Run static check, image/partition checks, and 4s QEMU boot test.
 
@@ -1105,6 +1206,7 @@ def simulate_in_qemu(
     else:
         resolved_artifacts = artifacts
 
+    flash_bytes = max(4, int(flash_size_mb or 4)) * 1024 * 1024
     return sim_verify.verify_build(
         project_dir,
         env_name=board_id,
@@ -1114,11 +1216,96 @@ def simulate_in_qemu(
         run_boot=True,
         ota_capable=ota_capable,
         max_app_bytes=max_app_bytes,
+        flash_size_bytes=flash_bytes,
+        cdc_on_boot=cdc_on_boot,
     )
 
 
+def _create_source_zip(
+    project_dir: Path,
+    feature_ids: List[str],
+    catalog: Dict[str, Any],
+    zip_dst: Path,
+) -> List[str]:
+    """Bundle a clean standalone PlatformIO ZIP with only selected modules.
+
+    Includes platformio.ini, src/main.cpp, src/user_config.h, shared
+    src/modules/device_state.h, and the module headers owned by `feature_ids`.
+    Returns the POSIX archive paths written.
+    """
+    by_id = {f["id"]: f for f in catalog["features"]}
+    src_root = (project_dir / "src").resolve()
+
+    candidates: List[Tuple[Path, str]] = [
+        (project_dir / "platformio.ini", "platformio.ini"),
+        (project_dir / "src" / "main.cpp", "src/main.cpp"),
+        (project_dir / "src" / "user_config.h", "src/user_config.h"),
+    ]
+    shared_state = project_dir / "src" / "modules" / "device_state.h"
+    if shared_state.is_file():
+        candidates.append((shared_state, "src/modules/device_state.h"))
+
+    ai_rule_hdr = project_dir / "src" / "modules" / "ai_custom_rule_mod.h"
+    if ai_rule_hdr.is_file():
+        candidates.append((ai_rule_hdr, "src/modules/ai_custom_rule_mod.h"))
+
+    seen_arcs = {arc for _p, arc in candidates}
+    for fid in feature_ids:
+        feat = by_id.get(fid)
+        if not feat:
+            continue
+        rel_mod = feat.get("module")
+        if not rel_mod or not isinstance(rel_mod, str):
+            continue
+        mod_path = (src_root / rel_mod).resolve()
+        if src_root not in mod_path.parents or not mod_path.is_file():
+            continue
+        arcname = f"src/{Path(rel_mod).as_posix().lstrip('/')}"
+        if arcname not in seen_arcs:
+            seen_arcs.add(arcname)
+            candidates.append((mod_path, arcname))
+
+    written: List[str] = []
+    with zipfile.ZipFile(zip_dst, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for file_path, arcname in candidates:
+            if file_path.is_file():
+                zf.write(file_path, arcname=arcname)
+                written.append(arcname)
+    return written
+
+
+def _inject_custom_rule_header(project_dir: Path, custom_header_source: Optional[str]) -> None:
+    """Write validated AI custom rule header into isolated project_dir and wire main.cpp."""
+    if not custom_header_source:
+        return
+    hdr_path = project_dir / "src" / "modules" / "ai_custom_rule_mod.h"
+    hdr_path.write_text(custom_header_source, encoding="utf-8")
+    main_path = project_dir / "src" / "main.cpp"
+    main_src = main_path.read_text(encoding="utf-8")
+    main_src = main_src.replace(
+        '#include "modules/device_state.h"',
+        '#include "modules/device_state.h"\n#include "modules/ai_custom_rule_mod.h"',
+        1,
+    )
+    main_src = main_src.replace(
+        '  Serial.println(F("=== setup complete ==="));',
+        '  ai_custom_rule_mod::begin();\n  Serial.println(F("=== setup complete ==="));',
+        1,
+    )
+    main_src = main_src.replace(
+        "  delay(2);  // yield to the Wi-Fi/BLE/OTA stacks",
+        "  ai_custom_rule_mod::loop();\n  delay(2);  // yield to the Wi-Fi/BLE/OTA stacks",
+        1,
+    )
+    main_path.write_text(main_src, encoding="utf-8")
+
+
 def compile_firmware(
-    resolved: ResolvedBuild, catalog: Dict[str, Any]
+    resolved: ResolvedBuild,
+    catalog: Dict[str, Any],
+    *,
+    custom_header_source: Optional[str] = None,
+    on_progress: Optional[Callable[[str, Dict[str, Any]], None]] = None,
 ) -> Tuple[str, Dict[str, Any]]:
     """Compile the configuration in a temp dir; return (job id, simulation).
 
@@ -1140,12 +1327,12 @@ def compile_firmware(
         project_dir = temp_dir / "proj"
         shutil.copytree(BASE_CORE, project_dir)
 
-        (project_dir / "platformio.ini").write_text(
-            render_platformio_ini(resolved, catalog), encoding="utf-8"
-        )
-        (project_dir / "src" / "user_config.h").write_text(
-            render_user_config(resolved), encoding="utf-8"
-        )
+        pio_ini_text = render_platformio_ini(resolved, catalog)
+        user_cfg_text = render_user_config(resolved)
+        (project_dir / "platformio.ini").write_text(pio_ini_text, encoding="utf-8")
+        (project_dir / "src" / "user_config.h").write_text(user_cfg_text, encoding="utf-8")
+        _inject_custom_rule_header(project_dir, custom_header_source)
+        main_cpp_text = (project_dir / "src" / "main.cpp").read_text(encoding="utf-8")
 
         launcher = pio_launcher()
         if not launcher:
@@ -1189,6 +1376,16 @@ def compile_firmware(
         bin_dst = OUTPUT_DIR / f"{job_id}.bin"
         shutil.copy2(bin_src, bin_dst)
 
+        if on_progress is not None:
+            on_progress(
+                "compiled",
+                {
+                    "job_id": job_id,
+                    "size_bytes": bin_dst.stat().st_size,
+                    "partition": resolved.partition["file"],
+                },
+            )
+
         # Every ESP32 family needs its bootloader, partition table and (for OTA
         # layouts) a seeded otadata block to boot on a blank chip; ESP8266's
         # image is already a single combined binary. The bootloader offset is
@@ -1227,6 +1424,7 @@ def compile_firmware(
         max_app_bytes = ai_validator.partition_app_limit(
             resolved.partition["file"], chip_family
         )
+        flash_mb = int(board.get("flash_size_mb") or 4)
         simulation = simulate_in_qemu(
             project_dir,
             board["board_id"],
@@ -1236,6 +1434,8 @@ def compile_firmware(
             artifacts=artifacts,
             ota_capable=bool(resolved.partition.get("ota_capable")),
             max_app_bytes=max_app_bytes,
+            flash_size_mb=flash_mb,
+            cdc_on_boot=bool(board.get("cdc_on_boot")),
         )
         simulation["size_bytes"] = bin_dst.stat().st_size
         if not simulation["ok"]:
@@ -1246,6 +1446,40 @@ def compile_firmware(
                 log="\n".join(simulation["log"])[-MAX_PIO_LOG_CHARS:],
                 status=400,
             )
+
+        # Persist merged 4MB full flash binary (bootloader + partitions + boot_app0 + app).
+        full_dst = OUTPUT_DIR / f"{job_id}.full.bin"
+        qemu_flash_src = project_dir / "qemu_flash.bin"
+        if flash_mb <= 4 and qemu_flash_src.is_file():
+            shutil.copy2(qemu_flash_src, full_dst)
+        else:
+            merged_path, _merge_log = sim_verify.merge_flash_image_file(
+                project_dir=project_dir,
+                chip_family=chip_family,
+                artifacts=artifacts,
+                output_dir=OUTPUT_DIR,
+                ota_capable=bool(resolved.partition.get("ota_capable")),
+                flash_size=4 * 1024 * 1024,
+                out_filename="full_flash_4mb.bin",
+            )
+            if merged_path is not None and merged_path.is_file():
+                shutil.copy2(merged_path, full_dst)
+        if full_dst.is_file():
+            artifacts["full_image"] = full_dst.name
+
+        # Bundle clean standalone PlatformIO project ZIP: platformio.ini,
+        # src/main.cpp, src/user_config.h, device_state.h, and only selected modules.
+        zip_dst = OUTPUT_DIR / f"{job_id}.zip"
+        written_zip = _create_source_zip(project_dir, resolved.feature_ids, catalog, zip_dst)
+        artifacts["source_zip"] = zip_dst.name
+        simulation["source_preview"] = {
+            "platformio_ini": pio_ini_text,
+            "user_config_h": ai_validator._redact_user_config(user_cfg_text),
+            "main_cpp": main_cpp_text,
+            "modules": written_zip,
+        }
+        if on_progress is not None:
+            on_progress("simulated", simulation)
 
         # Sidecar metadata so the manifest can be served without a database and
         # without trusting anything from the client.
@@ -1411,8 +1645,10 @@ def _flash_stage(job_id: str, simulation: Dict[str, Any]) -> Dict[str, Any]:
         "success",
         summary,
         [
-            f"manifest /api/manifest/{job_id}.json",
-            f"bin      /api/bin/{job_id}.bin",
+            f"manifest   /api/manifest/{job_id}.json",
+            f"bin        /api/bin/{job_id}.bin",
+            f"full-image /api/full-image/{job_id}.bin",
+            f"source-zip /api/source-zip/{job_id}.zip",
         ],
     )
 
@@ -1454,11 +1690,16 @@ def build_response(
         "ota_capable": bool(resolved.partition.get("ota_capable")),
         "manifest_url": f"/api/manifest/{job_id}.json",
         "bin_url": f"/api/bin/{job_id}.bin",
+        "full_image_url": f"/api/full-image/{job_id}.bin",
+        "source_zip_url": f"/api/source-zip/{job_id}.zip",
+        "size_bytes": simulation.get("size_bytes"),
+        "uart_log": (simulation.get("uart") or "")[-8192:],
         "simulation": {
             "status": simulation["status"],
             "summary": simulation["summary"],
             "machine": simulation["machine"],
             "checks": simulation.get("checks", []),
+            "uart_log": (simulation.get("uart") or "")[-8192:],
         },
         "stages": build_pipeline(resolved, job_id, simulation, validation_log),
     }
@@ -1594,6 +1835,283 @@ def ai_validate_and_build(req: AiBuildRequest, request: Request) -> JSONResponse
     return _compile_and_respond(resolved, catalog, validation_log=validation_log)
 
 
+@app.get("/api/m5burner/search")
+def m5burner_search(
+    q: str = Query(default="", max_length=120),
+    board: Optional[str] = Query(default=None, max_length=64),
+    category: Optional[str] = Query(default=None, max_length=40),
+    limit: int = Query(default=12, ge=1, le=50),
+) -> JSONResponse:
+    """Query the live M5Burner feed (with local fallback), filtered & ranked by downloads/likes."""
+    try:
+        catalog = load_catalog()
+    except CatalogError:
+        catalog = None
+    res = m5burner_ai.search_m5burner(
+        q=q,
+        board_id=board,
+        category=category,
+        limit=limit,
+        catalog=catalog,
+    )
+    return JSONResponse(res, headers={"Cache-Control": "no-store"})
+
+
+def _execute_discover_and_merge(
+    req: AiDiscoverMergeRequest,
+    creds: Optional[ai_validator.AiCredentials],
+    catalog: Dict[str, Any],
+    emit: Callable[[Dict[str, Any]], None],
+) -> Dict[str, Any]:
+    """Run all 5 discovery -> synthesis -> compile -> QEMU -> release stages."""
+    board = resolve_board(req.board_id, catalog)
+    if board is None:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": "unknown board_id",
+                "invalid": req.board_id,
+                "valid": sorted(catalog["boards"]),
+            },
+        )
+    if board.get("buildable", True) is False:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": "board is not buildable on this host",
+                "board_id": board["board_id"],
+                "notes": board.get("notes", ""),
+            },
+        )
+
+    # --- Step 1: M5Burner Top-Liked Discovery --------------------------- #
+    parsed_fns = m5burner_ai.parse_requested_functions(req.requested_functions)
+    if not parsed_fns and req.features:
+        by_id = {f["id"]: f for f in catalog["features"]}
+        parsed_fns = [by_id[fid]["name"] for fid in req.features if fid in by_id]
+
+    emit({
+        "type": "stage",
+        "stage": 1,
+        "id": "discover",
+        "status": "running",
+        "summary": "Querying M5Burner top-ranked firmwares...",
+        "log": [],
+    })
+    references, disc_logs = m5burner_ai.discover_top_references(
+        parsed_fns, board["board_id"], catalog
+    )
+    s1 = _stage(
+        "discover",
+        "M5Burner Likes/Downloads Discovery",
+        "success",
+        f"{len(references)} top reference(s) ranked without downloading .bin files",
+        disc_logs,
+    )
+    emit({"type": "discovery", "references": references})
+    emit({"type": "stage", "stage": 1, **s1})
+
+    # --- Step 2: AI Multi-Function Code Synthesis & Merge --------------- #
+    emit({
+        "type": "stage",
+        "stage": 2,
+        "id": "merge",
+        "status": "running",
+        "summary": "Mapping & synthesizing C++ modules and GPIO allocation...",
+        "log": [],
+    })
+    unsupported = _UNSUPPORTED_FEATURES_BY_CHIP.get(board["chip_family"], frozenset())
+    synth = m5burner_ai.synthesize_functions(
+        board=board,
+        catalog=catalog,
+        requested_functions=parsed_fns,
+        explicit_features=req.features,
+        user_config=req.config,
+        custom_rule_prompt=req.custom_rule_prompt,
+        references=references,
+        unsupported_features=unsupported,
+        creds=creds,
+    )
+    merged_req = BuildRequest(
+        board_id=board["board_id"],
+        features=synth["feature_ids"],
+        config=synth["config"],
+        platform=req.platform,
+    )
+    resolved = resolve_request(merged_req, catalog)
+    pio_ini = render_platformio_ini(resolved, catalog)
+    user_cfg = render_user_config(resolved)
+    rule_errors, rule_logs = ai_validator.run_deterministic_rules(
+        board=resolved.board,
+        feature_ids=resolved.feature_ids,
+        partition=resolved.partition,
+        merged_config=resolved.merged_config,
+        catalog=catalog,
+        user_config_source=user_cfg,
+    )
+    merge_logs = list(synth["logs"]) + rule_logs
+    if rule_errors:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": "synthesized configuration failed validation",
+                "issues": rule_errors,
+                "validation_log": merge_logs,
+            },
+        )
+    s2 = _stage(
+        "merge",
+        "AI C++ Function Merge",
+        "success",
+        f"{len(resolved.feature_ids)} module(s) merged · {resolved.partition['file']}",
+        merge_logs,
+    )
+    emit({"type": "synthesis", "features": resolved.feature_ids, "partition": resolved.partition["file"]})
+    emit({"type": "stage", "stage": 2, **s2})
+
+    # --- Step 3 & 4: PlatformIO Compile -> QEMU Simulation Boot Test ---- #
+    emit({
+        "type": "stage",
+        "stage": 3,
+        "id": "compile",
+        "status": "running",
+        "summary": f"Compiling {board['board_id']} via PlatformIO...",
+        "log": [f"pio run ({board['board_id']})"],
+    })
+
+    def on_compile_progress(event: str, data: Dict[str, Any]) -> None:
+        if event == "compiled":
+            sz = data.get("size_bytes")
+            s3_done = _stage(
+                "compile",
+                "PlatformIO Compile",
+                "success",
+                f"firmware.bin built ({sz:,} B) · {data.get('partition')}",
+                [f"pio run ({board['board_id']})", f"firmware.bin size: {sz:,} bytes"],
+            )
+            emit({"type": "stage", "stage": 3, **s3_done})
+            emit({
+                "type": "stage",
+                "stage": 4,
+                "id": "boot",
+                "status": "running",
+                "summary": f"Booting 4 MB image in QEMU ({board['chip_family']})...",
+                "log": ["Running pio check, esptool image-info, and 4s QEMU boot..."],
+            })
+
+    job_id, simulation = compile_firmware(
+        resolved,
+        catalog,
+        custom_header_source=synth["custom_header_source"],
+        on_progress=on_compile_progress,
+    )
+    s3 = _compile_stage(resolved, simulation)
+    s4 = _boot_stage(simulation)
+    emit({"type": "stage", "stage": 4, **s4})
+    for ln in (simulation.get("uart") or "").splitlines()[-40:]:
+        if ln.strip():
+            emit({"type": "uart", "line": ln.rstrip()})
+
+    # --- Step 5: Artifact Release --------------------------------------- #
+    s5 = _flash_stage(job_id, simulation)
+    emit({"type": "stage", "stage": 5, **s5})
+
+    resp = build_response(resolved, job_id, simulation, validation_log=merge_logs)
+    resp["references"] = references
+    preview = dict(
+        simulation.get("source_preview")
+        or {
+            "platformio_ini": pio_ini,
+            "user_config_h": user_cfg,
+            "main_cpp": (BASE_CORE / "src" / "main.cpp").read_text(encoding="utf-8"),
+            "modules": [],
+        }
+    )
+    if "user_config_h" in preview:
+        preview["user_config_h"] = ai_validator._redact_user_config(
+            str(preview["user_config_h"])
+        )
+    resp["source_preview"] = preview
+    resp["synthesized"] = {
+        "requested_functions": synth["requested_functions"],
+        "selected_features": resolved.feature_ids,
+        "partition": resolved.partition["file"],
+        "ai_used": synth["ai_used"],
+        "summary": synth["summary"],
+        "config": ai_validator._redact_config_dict(resolved.merged_config),
+    }
+    resp["stages"] = [s1, s2, s3, s4, s5]
+    return resp
+
+
+@app.post("/api/ai-discover-and-merge", status_code=201)
+def ai_discover_and_merge(
+    req: AiDiscoverMergeRequest,
+    request: Request,
+    stream: bool = Query(default=False),
+):
+    """5-step M5Burner discovery -> AI C++ synthesis -> pio compile -> QEMU boot -> artifacts."""
+    try:
+        creds = ai_validator.extract_ai_credentials(request.headers)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={"error": str(exc)}) from exc
+
+    try:
+        catalog = load_catalog()
+    except CatalogError as exc:
+        logger.error("catalog unusable: %s", exc)
+        raise HTTPException(
+            status_code=503, detail="feature catalog unavailable"
+        ) from exc
+
+    wants_stream = stream or (
+        "application/x-ndjson" in (request.headers.get("accept") or "").lower()
+    )
+    if not wants_stream:
+        try:
+            result = _execute_discover_and_merge(req, creds, catalog, emit=lambda _e: None)
+        except BuildFailure as exc:
+            detail: Dict[str, Any] = {"error": exc.message}
+            if exc.log:
+                detail["log_tail"] = exc.log
+            raise HTTPException(status_code=exc.status, detail=detail) from exc
+        return JSONResponse(status_code=201, content=result)
+
+    ev_queue: queue.SimpleQueue[Optional[Dict[str, Any]]] = queue.SimpleQueue()
+
+    def worker() -> None:
+        try:
+            result = _execute_discover_and_merge(req, creds, catalog, emit=ev_queue.put)
+            ev_queue.put({"type": "complete", "payload": result})
+        except HTTPException as exc:
+            ev_queue.put({"type": "error", "status": exc.status_code, "detail": exc.detail})
+        except BuildFailure as exc:
+            detail: Dict[str, Any] = {"error": exc.message}
+            if exc.log:
+                detail["log_tail"] = exc.log
+            ev_queue.put({"type": "error", "status": exc.status, "detail": detail})
+        except Exception as exc:  # pragma: no cover - defensive stream guard
+            logger.exception("discover-and-merge stream error")
+            ev_queue.put({"type": "error", "status": 500, "detail": {"error": str(exc)}})
+        finally:
+            ev_queue.put(None)
+
+    threading.Thread(target=worker, daemon=True).start()
+
+    def ndjson_gen():
+        while True:
+            item = ev_queue.get()
+            if item is None:
+                break
+            yield json.dumps(item) + "\n"
+
+    return StreamingResponse(
+        ndjson_gen(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
+
+
 def _run_build(req: BuildRequest) -> JSONResponse:
     """Shared implementation for /api/build."""
     try:
@@ -1624,6 +2142,283 @@ def _run_build(req: BuildRequest) -> JSONResponse:
             },
         )
     return _compile_and_respond(resolved, catalog, validation_log=validation_log)
+
+
+@app.get("/api/m5burner/search")
+def m5burner_search(
+    q: str = Query(default="", max_length=120),
+    board: Optional[str] = Query(default=None, max_length=64),
+    category: Optional[str] = Query(default=None, max_length=40),
+    limit: int = Query(default=12, ge=1, le=50),
+) -> JSONResponse:
+    """Query the live M5Burner feed (with local fallback), filtered & ranked by downloads/likes."""
+    try:
+        catalog = load_catalog()
+    except CatalogError:
+        catalog = None
+    res = m5burner_ai.search_m5burner(
+        q=q,
+        board_id=board,
+        category=category,
+        limit=limit,
+        catalog=catalog,
+    )
+    return JSONResponse(res, headers={"Cache-Control": "no-store"})
+
+
+def _execute_discover_and_merge(
+    req: AiDiscoverMergeRequest,
+    creds: Optional[ai_validator.AiCredentials],
+    catalog: Dict[str, Any],
+    emit: Callable[[Dict[str, Any]], None],
+) -> Dict[str, Any]:
+    """Run all 5 discovery -> synthesis -> compile -> QEMU -> release stages."""
+    board = resolve_board(req.board_id, catalog)
+    if board is None:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": "unknown board_id",
+                "invalid": req.board_id,
+                "valid": sorted(catalog["boards"]),
+            },
+        )
+    if board.get("buildable", True) is False:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": "board is not buildable on this host",
+                "board_id": board["board_id"],
+                "notes": board.get("notes", ""),
+            },
+        )
+
+    # --- Step 1: M5Burner Top-Liked Discovery --------------------------- #
+    parsed_fns = m5burner_ai.parse_requested_functions(req.requested_functions)
+    if not parsed_fns and req.features:
+        by_id = {f["id"]: f for f in catalog["features"]}
+        parsed_fns = [by_id[fid]["name"] for fid in req.features if fid in by_id]
+
+    emit({
+        "type": "stage",
+        "stage": 1,
+        "id": "discover",
+        "status": "running",
+        "summary": "Querying M5Burner top-ranked firmwares...",
+        "log": [],
+    })
+    references, disc_logs = m5burner_ai.discover_top_references(
+        parsed_fns, board["board_id"], catalog
+    )
+    s1 = _stage(
+        "discover",
+        "M5Burner Likes/Downloads Discovery",
+        "success",
+        f"{len(references)} top reference(s) ranked without downloading .bin files",
+        disc_logs,
+    )
+    emit({"type": "discovery", "references": references})
+    emit({"type": "stage", "stage": 1, **s1})
+
+    # --- Step 2: AI Multi-Function Code Synthesis & Merge --------------- #
+    emit({
+        "type": "stage",
+        "stage": 2,
+        "id": "merge",
+        "status": "running",
+        "summary": "Mapping & synthesizing C++ modules and GPIO allocation...",
+        "log": [],
+    })
+    unsupported = _UNSUPPORTED_FEATURES_BY_CHIP.get(board["chip_family"], frozenset())
+    synth = m5burner_ai.synthesize_functions(
+        board=board,
+        catalog=catalog,
+        requested_functions=parsed_fns,
+        explicit_features=req.features,
+        user_config=req.config,
+        custom_rule_prompt=req.custom_rule_prompt,
+        references=references,
+        unsupported_features=unsupported,
+        creds=creds,
+    )
+    merged_req = BuildRequest(
+        board_id=board["board_id"],
+        features=synth["feature_ids"],
+        config=synth["config"],
+        platform=req.platform,
+    )
+    resolved = resolve_request(merged_req, catalog)
+    pio_ini = render_platformio_ini(resolved, catalog)
+    user_cfg = render_user_config(resolved)
+    rule_errors, rule_logs = ai_validator.run_deterministic_rules(
+        board=resolved.board,
+        feature_ids=resolved.feature_ids,
+        partition=resolved.partition,
+        merged_config=resolved.merged_config,
+        catalog=catalog,
+        user_config_source=user_cfg,
+    )
+    merge_logs = list(synth["logs"]) + rule_logs
+    if rule_errors:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": "synthesized configuration failed validation",
+                "issues": rule_errors,
+                "validation_log": merge_logs,
+            },
+        )
+    s2 = _stage(
+        "merge",
+        "AI C++ Function Merge",
+        "success",
+        f"{len(resolved.feature_ids)} module(s) merged · {resolved.partition['file']}",
+        merge_logs,
+    )
+    emit({"type": "synthesis", "features": resolved.feature_ids, "partition": resolved.partition["file"]})
+    emit({"type": "stage", "stage": 2, **s2})
+
+    # --- Step 3 & 4: PlatformIO Compile -> QEMU Simulation Boot Test ---- #
+    emit({
+        "type": "stage",
+        "stage": 3,
+        "id": "compile",
+        "status": "running",
+        "summary": f"Compiling {board['board_id']} via PlatformIO...",
+        "log": [f"pio run ({board['board_id']})"],
+    })
+
+    def on_compile_progress(event: str, data: Dict[str, Any]) -> None:
+        if event == "compiled":
+            sz = data.get("size_bytes")
+            s3_done = _stage(
+                "compile",
+                "PlatformIO Compile",
+                "success",
+                f"firmware.bin built ({sz:,} B) · {data.get('partition')}",
+                [f"pio run ({board['board_id']})", f"firmware.bin size: {sz:,} bytes"],
+            )
+            emit({"type": "stage", "stage": 3, **s3_done})
+            emit({
+                "type": "stage",
+                "stage": 4,
+                "id": "boot",
+                "status": "running",
+                "summary": f"Booting 4 MB image in QEMU ({board['chip_family']})...",
+                "log": ["Running pio check, esptool image-info, and 4s QEMU boot..."],
+            })
+
+    job_id, simulation = compile_firmware(
+        resolved,
+        catalog,
+        custom_header_source=synth["custom_header_source"],
+        on_progress=on_compile_progress,
+    )
+    s3 = _compile_stage(resolved, simulation)
+    s4 = _boot_stage(simulation)
+    emit({"type": "stage", "stage": 4, **s4})
+    for ln in (simulation.get("uart") or "").splitlines()[-40:]:
+        if ln.strip():
+            emit({"type": "uart", "line": ln.rstrip()})
+
+    # --- Step 5: Artifact Release --------------------------------------- #
+    s5 = _flash_stage(job_id, simulation)
+    emit({"type": "stage", "stage": 5, **s5})
+
+    resp = build_response(resolved, job_id, simulation, validation_log=merge_logs)
+    resp["references"] = references
+    preview = dict(
+        simulation.get("source_preview")
+        or {
+            "platformio_ini": pio_ini,
+            "user_config_h": user_cfg,
+            "main_cpp": (BASE_CORE / "src" / "main.cpp").read_text(encoding="utf-8"),
+            "modules": [],
+        }
+    )
+    if "user_config_h" in preview:
+        preview["user_config_h"] = ai_validator._redact_user_config(
+            str(preview["user_config_h"])
+        )
+    resp["source_preview"] = preview
+    resp["synthesized"] = {
+        "requested_functions": synth["requested_functions"],
+        "selected_features": resolved.feature_ids,
+        "partition": resolved.partition["file"],
+        "ai_used": synth["ai_used"],
+        "summary": synth["summary"],
+        "config": ai_validator._redact_config_dict(resolved.merged_config),
+    }
+    resp["stages"] = [s1, s2, s3, s4, s5]
+    return resp
+
+
+@app.post("/api/ai-discover-and-merge", status_code=201)
+def ai_discover_and_merge(
+    req: AiDiscoverMergeRequest,
+    request: Request,
+    stream: bool = Query(default=False),
+):
+    """5-step M5Burner discovery -> AI C++ synthesis -> pio compile -> QEMU boot -> artifacts."""
+    try:
+        creds = ai_validator.extract_ai_credentials(request.headers)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={"error": str(exc)}) from exc
+
+    try:
+        catalog = load_catalog()
+    except CatalogError as exc:
+        logger.error("catalog unusable: %s", exc)
+        raise HTTPException(
+            status_code=503, detail="feature catalog unavailable"
+        ) from exc
+
+    wants_stream = stream or (
+        "application/x-ndjson" in (request.headers.get("accept") or "").lower()
+    )
+    if not wants_stream:
+        try:
+            result = _execute_discover_and_merge(req, creds, catalog, emit=lambda _e: None)
+        except BuildFailure as exc:
+            detail: Dict[str, Any] = {"error": exc.message}
+            if exc.log:
+                detail["log_tail"] = exc.log
+            raise HTTPException(status_code=exc.status, detail=detail) from exc
+        return JSONResponse(status_code=201, content=result)
+
+    ev_queue: queue.SimpleQueue[Optional[Dict[str, Any]]] = queue.SimpleQueue()
+
+    def worker() -> None:
+        try:
+            result = _execute_discover_and_merge(req, creds, catalog, emit=ev_queue.put)
+            ev_queue.put({"type": "complete", "payload": result})
+        except HTTPException as exc:
+            ev_queue.put({"type": "error", "status": exc.status_code, "detail": exc.detail})
+        except BuildFailure as exc:
+            detail: Dict[str, Any] = {"error": exc.message}
+            if exc.log:
+                detail["log_tail"] = exc.log
+            ev_queue.put({"type": "error", "status": exc.status, "detail": detail})
+        except Exception as exc:  # pragma: no cover - defensive stream guard
+            logger.exception("discover-and-merge stream error")
+            ev_queue.put({"type": "error", "status": 500, "detail": {"error": str(exc)}})
+        finally:
+            ev_queue.put(None)
+
+    threading.Thread(target=worker, daemon=True).start()
+
+    def ndjson_gen():
+        while True:
+            item = ev_queue.get()
+            if item is None:
+                break
+            yield json.dumps(item) + "\n"
+
+    return StreamingResponse(
+        ndjson_gen(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
 
 
 def _compile_and_respond(
@@ -1667,6 +2462,30 @@ def get_bin(job_id: str) -> FileResponse:
         path,
         media_type="application/octet-stream",
         filename=f"{job_id}.bin",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
+
+
+@app.get("/api/full-image/{job_id}.bin")
+def get_full_image(job_id: str) -> FileResponse:
+    """Serve the merged 4MB full flash image (bootloader + partitions + app)."""
+    path = _artifact_path(job_id, ".full.bin")
+    return FileResponse(
+        path,
+        media_type="application/octet-stream",
+        filename=f"{job_id}-full-4mb.bin",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
+
+
+@app.get("/api/source-zip/{job_id}.zip")
+def get_source_zip(job_id: str) -> FileResponse:
+    """Serve the clean PlatformIO ZIP archive for a compiled job."""
+    path = _artifact_path(job_id, ".zip")
+    return FileResponse(
+        path,
+        media_type="application/zip",
+        filename=f"esp-firmware-{job_id[:12]}.zip",
         headers={"X-Content-Type-Options": "nosniff"},
     )
 
