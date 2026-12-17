@@ -90,6 +90,12 @@ MAX_CONFIG_FIELDS = 24
 # flashed at 0x0.
 FLASH_OFFSETS = {"ESP32": 0x10000, "ESP8266": 0x0}
 
+# A blank ESP32 needs the bootloader and partition table as well as the app.
+# boot_app0.bin seeds otadata so an OTA-capable layout boots app0; it ships
+# with the Arduino framework rather than the build output.
+BOOT_PARTS = (("bootloader", "bootloader.bin", 0x1000), ("partitions", "partitions.bin", 0x8000))
+BOOT_APP0 = ("boot_app0", "boot_app0.bin", 0xE000)
+
 logger = logging.getLogger("firmware.compiler")
 logging.basicConfig(
     level=logging.INFO,
@@ -488,6 +494,19 @@ class BuildRequest(BaseModel):
     board_id: str = Field(..., min_length=1, max_length=64)
     features: List[str] = Field(default_factory=list)
     config: Dict[str, Any] = Field(default_factory=dict)
+    # Optional and advisory only: the memory-bank request contract shows
+    # `platform`, so it is accepted for compatibility, but it is validated
+    # against the board's catalog entry and never used to build platformio.ini.
+    # Taking it as authoritative would let a client point PlatformIO at an
+    # arbitrary package.
+    platform: Optional[str] = Field(default=None, max_length=64)
+
+    @field_validator("platform")
+    @classmethod
+    def _check_platform(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None and not re.fullmatch(r"[A-Za-z0-9_.\-]{1,64}", v):
+            raise ValueError("platform contains disallowed characters")
+        return v
 
     @field_validator("features")
     @classmethod
@@ -557,6 +576,18 @@ def resolve_request(req: BuildRequest, catalog: Dict[str, Any]) -> ResolvedBuild
     feature_ids = resolve_features(req.features, catalog)
     by_id = {f["id"]: f for f in catalog["features"]}
     partition = resolve_partition(feature_ids, catalog)
+
+    # The optional `platform` field is advisory: if supplied it must agree with
+    # the catalog, which remains the only source used to render platformio.ini.
+    if req.platform is not None and req.platform != board["platform"]:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": "platform does not match the selected board",
+                "invalid": req.platform,
+                "expected": board["platform"],
+            },
+        )
 
     # Which config keys are legal, given the enabled features?
     required: List[str] = []
@@ -688,7 +719,13 @@ def render_platformio_ini(resolved: ResolvedBuild, catalog: Dict[str, Any]) -> s
         "    -std=gnu++17",
     ]
     lines += [f"    {flag}" for flag in flags]
-    lines.append(f"board_build.partitions = {resolved.partition['file']}")
+
+    # Partition tables are an ESP32-only concept. ESP8266 uses a fixed flash
+    # layout driven by the linker script, so emitting board_build.partitions for
+    # it is at best ignored and at worst a hard build error.
+    if board["chip_family"] == "ESP32":
+        lines.append(f"board_build.partitions = {resolved.partition['file']}")
+
     if libs:
         lines.append("lib_deps =")
         lines += [f"    {lib}" for lib in libs]
@@ -799,6 +836,36 @@ def compile_firmware(resolved: ResolvedBuild, catalog: Dict[str, Any]) -> str:
         bin_dst = OUTPUT_DIR / f"{job_id}.bin"
         shutil.copy2(bin_src, bin_dst)
 
+        # ESP32 additionally needs the bootloader, partition table and a seeded
+        # otadata block to boot on a blank board; ESP8266's image is whole.
+        artifacts = {"app": bin_dst.name}
+        if board["chip_family"] == "ESP32":
+            build_dir = bin_src.parent
+            for name, filename, _offset in BOOT_PARTS:
+                src = build_dir / filename
+                if not src.is_file():
+                    raise BuildFailure(f"build succeeded but {filename} is missing", status=500)
+                dst = OUTPUT_DIR / f"{job_id}.{name}.bin"
+                shutil.copy2(src, dst)
+                artifacts[name] = dst.name
+            boot_app0 = next(
+                (
+                    p
+                    for p in sorted(
+                        (Path.home() / ".platformio" / "packages").glob(
+                            "framework-arduinoespressif32*/tools/partitions/boot_app0.bin"
+                        )
+                    )
+                    if p.is_file()
+                ),
+                None,
+            )
+            if boot_app0 is None:
+                raise BuildFailure("boot_app0.bin not found in the Arduino framework package", status=500)
+            dst = OUTPUT_DIR / f"{job_id}.boot_app0.bin"
+            shutil.copy2(boot_app0, dst)
+            artifacts[BOOT_APP0[0]] = dst.name
+
         # Sidecar metadata so the manifest can be served without a database and
         # without trusting anything from the client.
         (OUTPUT_DIR / f"{job_id}.json").write_text(
@@ -812,6 +879,7 @@ def compile_firmware(resolved: ResolvedBuild, catalog: Dict[str, Any]) -> str:
                     "partition": resolved.partition["file"],
                     "ota_capable": bool(resolved.partition.get("ota_capable")),
                     "size_bytes": bin_dst.stat().st_size,
+                    "artifacts": artifacts,
                 }
             ),
             encoding="utf-8",
@@ -919,6 +987,7 @@ def build(req: BuildRequest) -> JSONResponse:
         resolved.partition["file"],
     )
     return JSONResponse(
+        status_code=201,
         content={
             "job_id": job_id,
             "board_id": resolved.board["board_id"],
@@ -926,7 +995,7 @@ def build(req: BuildRequest) -> JSONResponse:
             "partition": resolved.partition["file"],
             "manifest_url": f"/api/manifest/{job_id}.json",
             "bin_url": f"/api/bin/{job_id}.bin",
-        }
+        },
     )
 
 
@@ -943,6 +1012,29 @@ def get_bin(job_id: str) -> FileResponse:
         path,
         media_type="application/octet-stream",
         filename=f"{job_id}.bin",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
+
+
+_RE_ARTIFACT = re.compile(r"[0-9a-f]{32}(?:\.(?:bootloader|partitions|boot_app0))?\.bin")
+
+
+@app.get("/api/artifact/{filename}")
+def get_artifact(filename: str) -> FileResponse:
+    """Serve any file listed in a manifest part (app, bootloader, partitions, boot_app0).
+
+    The filename is validated against a strict allow-list pattern before it is
+    joined to OUTPUT_DIR, so no other path can be reached.
+    """
+    if not _RE_ARTIFACT.fullmatch(filename):
+        raise HTTPException(status_code=404, detail="not found")
+    candidate = (OUTPUT_DIR / filename).resolve()
+    if candidate.parent != OUTPUT_DIR.resolve() or not candidate.is_file():
+        raise HTTPException(status_code=404, detail="not found")
+    return FileResponse(
+        candidate,
+        media_type="application/octet-stream",
+        filename=filename,
         headers={"X-Content-Type-Options": "nosniff"},
     )
 
@@ -971,6 +1063,19 @@ def get_manifest(job_id: str, request: Request) -> JSONResponse:
 
     features = meta.get("features") or []
     label = meta.get("board_name") or meta.get("board_id") or "firmware"
+    artifacts = meta.get("artifacts") or {"app": f"{job_id}.bin"}
+
+    # Flash every image a blank board needs, in offset order. ESP8266 has a
+    # single combined image; ESP32 needs bootloader + partitions + boot_app0
+    # ahead of the app.
+    app_part = (artifacts["app"], FLASH_OFFSETS[chip_family])
+    layout = [app_part]
+    if chip_family == "ESP32" and all(
+        name in artifacts for name, _file, _offset in BOOT_PARTS
+    ) and BOOT_APP0[0] in artifacts:
+        layout = [(artifacts[name], offset) for name, _file, offset in BOOT_PARTS]
+        layout += [(artifacts[BOOT_APP0[0]], BOOT_APP0[2]), app_part]
+
     manifest = {
         "name": f"{label} ({', '.join(features) if features else 'base'})",
         "version": f"job-{job_id[:12]}",
@@ -980,9 +1085,10 @@ def get_manifest(job_id: str, request: Request) -> JSONResponse:
                 "chipFamily": chip_family,
                 "parts": [
                     {
-                        "path": f"{_escaped_origin(request)}/api/bin/{job_id}.bin",
-                        "offset": FLASH_OFFSETS[chip_family],
+                        "path": f"{_escaped_origin(request)}/api/artifact/{filename}",
+                        "offset": offset,
                     }
+                    for filename, offset in layout
                 ],
             }
         ],
