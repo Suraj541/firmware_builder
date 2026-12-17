@@ -1071,6 +1071,52 @@ def _cleanup_job_artifacts(job_id: str) -> None:
             pass
 
 
+def simulate_in_qemu(
+    project_dir: Path,
+    board_id: str,
+    chip_family: str,
+    enabled_features: Optional[List[str]] = None,
+    *,
+    output_dir: Optional[Path] = None,
+    artifacts: Optional[Dict[str, str]] = None,
+    ota_capable: bool = False,
+    max_app_bytes: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Run static check, image/partition checks, and 4s QEMU boot test.
+
+    Can be invoked directly with `(project_dir, board_id, chip_family)` after
+    `pio run` succeeds, or from `compile_firmware()` with copied `artifacts` in
+    `output_dir`. Produces a 4 MB `qemu_flash.bin` inside `project_dir` and
+    checks serial UART for `Guru Meditation Error`, `Backtrace:`, or
+    `invalid header`.
+    """
+    build_dir = project_dir / ".pio" / "build" / board_id
+    src_dir = output_dir or build_dir
+    if artifacts is None:
+        resolved_artifacts: Dict[str, str] = {}
+        if (build_dir / "firmware.bin").is_file():
+            resolved_artifacts["app"] = "firmware.bin"
+        if board_flash.is_esp32(chip_family):
+            for key, filename, _offset in board_flash.boot_artifacts(chip_family):
+                if (build_dir / filename).is_file():
+                    resolved_artifacts[key] = filename
+            if (build_dir / "boot_app0.bin").is_file():
+                resolved_artifacts["boot_app0"] = "boot_app0.bin"
+    else:
+        resolved_artifacts = artifacts
+
+    return sim_verify.verify_build(
+        project_dir,
+        env_name=board_id,
+        chip_family=chip_family,
+        output_dir=src_dir,
+        artifacts=resolved_artifacts,
+        run_boot=True,
+        ota_capable=ota_capable,
+        max_app_bytes=max_app_bytes,
+    )
+
+
 def compile_firmware(
     resolved: ResolvedBuild, catalog: Dict[str, Any]
 ) -> Tuple[str, Dict[str, Any]]:
@@ -1176,18 +1222,18 @@ def compile_firmware(
 
         # --- Simulation & verification step ----------------------------- #
         # Runs pio check (--skip-packages), esptool image-info, binary
-        # partition-table / slot-limit validation, and QEMU boot test (or clean
-        # fallback when QEMU is unavailable for the host or SoC).
+        # partition-table / slot-limit validation, and 4s QEMU boot test (or
+        # clean fallback when QEMU is unavailable for the host or SoC).
         max_app_bytes = ai_validator.partition_app_limit(
             resolved.partition["file"], chip_family
         )
-        simulation = sim_verify.verify_build(
+        simulation = simulate_in_qemu(
             project_dir,
-            env_name=env_name,
-            chip_family=chip_family,
+            board["board_id"],
+            chip_family,
+            resolved.feature_ids,
             output_dir=OUTPUT_DIR,
             artifacts=artifacts,
-            run_boot=True,
             ota_capable=bool(resolved.partition.get("ota_capable")),
             max_app_bytes=max_app_bytes,
         )
@@ -1308,7 +1354,7 @@ def _validation_stage(
         log.extend(validation_log)
     return _stage(
         STAGE_VALIDATE,
-        "AI Rule Check",
+        "AI Rule Validation",
         "success",
         f"{len(resolved.feature_ids)} feature(s) · {resolved.partition['file']}",
         log,
@@ -1341,7 +1387,7 @@ def _boot_stage(simulation: Dict[str, Any]) -> Dict[str, Any]:
     ui_status = {"passed": "success", "failed": "error", "skipped": "warning"}[status]
     return _stage(
         STAGE_BOOT,
-        "Simulation Boot Test",
+        "QEMU Simulation Boot Test",
         ui_status,
         simulation["summary"] or status,
         list(simulation["log"]) + _uart_lines(simulation.get("uart", "")),
