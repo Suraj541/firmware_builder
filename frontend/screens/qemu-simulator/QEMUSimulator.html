@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QEMU Virtual Board Simulator — ESP Firmware Studio</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../../tailwind.config.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Mulish:wght@600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Spline+Sans+Mono:wght@500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-dark-background text-dark-on-background font-body antialiased">
+
+  <div class="min-h-screen flex flex-col bg-dark-background">
+
+    <!-- Shared Top Navigation Bar -->
+    <header class="sticky top-0 z-30 bg-dark-surface-container-low border-b border-dark-outline-variant px-gutter-lg py-gutter-md">
+      <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-md">
+          <div class="w-10 h-10 rounded-md bg-dark-primary-container flex items-center justify-center text-dark-on-primary-container shrink-0">
+            <span class="material-symbols-outlined" style="font-size: 22px;" aria-hidden="true">memory</span>
+          </div>
+          <div class="flex flex-col">
+            <h1 class="font-headline text-headline-md text-dark-on-surface leading-tight">ESP Firmware Studio</h1>
+            <p class="font-body text-body-sm text-dark-on-surface-variant">Modular ESP32 / ESP8266 Firmware Mixer</p>
+          </div>
+        </div>
+
+        <div class="inline-flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-md bg-dark-surface-container-high border border-dark-outline-variant">
+          <span class="material-symbols-outlined text-dark-primary" style="font-size: 18px;" aria-hidden="true">developer_board</span>
+          <span class="font-mono text-mono-md text-dark-on-surface">ESP32</span>
+          <span class="inline-flex items-center px-gutter-sm py-0.5 rounded bg-dark-secondary-container text-dark-on-secondary-container font-mono text-mono-sm">4 MB</span>
+          <span class="inline-flex items-center px-gutter-sm py-0.5 rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface-variant font-mono text-mono-sm">Xtensa LX6</span>
+        </div>
+
+        <div class="flex items-center gap-gutter-md">
+          <button
+            type="button"
+            data-component-id="button-secondary-with-icon"
+            data-component-type="button"
+            data-component-variant="secondary"
+            class="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-md bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant hover:border-dark-primary transition-colors duration-state-change ease-state-change"
+          >
+            <span class="material-symbols-outlined" style="font-size: 18px;" aria-hidden="true">settings</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">AI Provider Settings</span>
+          </button>
+
+          <div data-component-id="tabs-horizontal" data-component-type="tabs" data-component-variant="horizontal">
+            <div role="tablist" aria-label="Workspace mode" class="inline-flex items-center p-1 rounded-md bg-dark-surface-container-lowest border border-dark-outline-variant gap-1">
+              <button role="tab" aria-selected="false" tabindex="-1" class="px-gutter-md py-1.5 rounded text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg">Catalog</span>
+              </button>
+              <button role="tab" aria-selected="true" tabindex="0" class="px-gutter-md py-1.5 rounded bg-dark-surface-container-high text-dark-primary transition-colors duration-state-change">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg">Firmware Mixer</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Simulator Toolbar -->
+    <div class="bg-dark-surface-container border-b border-dark-outline-variant px-gutter-lg py-gutter-sm">
+      <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex flex-wrap items-center gap-gutter-md">
+          <span class="inline-flex items-center gap-gutter-xs px-gutter-sm py-0.5 rounded bg-safe-container text-on-safe-container">
+            <span class="w-2 h-2 rounded-full bg-safe" aria-hidden="true"></span>
+            <span class="font-label text-label-sm">QEMU v8.2 Running</span>
+          </span>
+          <span class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">CPU: 240 MHz Dual-Core</span>
+          <span class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">Free Heap: 184 KB / 320 KB</span>
+          <span class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">Uptime: 00:04:18</span>
+        </div>
+        <div class="flex items-center gap-gutter-sm">
+          <button id="sim-pause-btn" type="button" class="inline-flex items-center gap-1.5 px-gutter-md py-1 rounded bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface hover:border-dark-primary font-label text-label-sm">
+            <span class="material-symbols-outlined" style="font-size: 16px;" aria-hidden="true">pause</span>
+            <span>Pause</span>
+          </button>
+          <button id="sim-reset-btn" type="button" class="inline-flex items-center gap-1.5 px-gutter-md py-1 rounded bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface hover:border-dark-primary font-label text-label-sm">
+            <span class="material-symbols-outlined" style="font-size: 16px;" aria-hidden="true">restart_alt</span>
+            <span>Reset MCU</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main 2-Column Simulator Workspace -->
+    <main class="flex-1 max-w-7xl w-full mx-auto p-gutter-lg grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+
+      <!-- LEFT COLUMN: Virtual Hardware & Peripheral Stimulus -->
+      <section aria-label="Virtual Hardware and Peripheral State" class="lg:col-span-5 flex flex-col gap-gutter-md">
+
+        <!-- Virtual Board & OLED Display Preview -->
+        <article class="bg-dark-surface-container border border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md">
+          <header class="flex items-center justify-between gap-gutter-sm">
+            <div>
+              <h2 class="font-headline text-headline-sm text-dark-on-surface">Virtual ESP32 Hardware</h2>
+              <p class="font-body text-body-sm text-dark-on-surface-variant">Live peripheral &amp; I2C OLED framebuffer</p>
+            </div>
+            <span class="font-mono text-mono-sm text-dark-primary">ESP32-WROOM</span>
+          </header>
+
+          <!-- Simulated SSD1306 128x64 OLED Screen -->
+          <div class="bg-dark-surface-container-lowest border border-dark-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-sm">
+            <div class="flex items-center justify-between">
+              <span class="font-mono text-mono-sm text-dark-on-surface-variant">SSD1306 OLED (I2C 0x3C)</span>
+              <span class="font-mono text-mono-sm text-dark-primary">128 × 64</span>
+            </div>
+            <div class="rounded border border-dark-primary/40 bg-dark-background p-gutter-md flex flex-col gap-1">
+              <div class="flex items-center justify-between font-mono text-mono-sm text-dark-primary">
+                <span>WIFI: 192.168.1.114</span>
+                <span>RSSI -54</span>
+              </div>
+              <div class="border-t border-dark-outline-variant my-1"></div>
+              <div class="flex items-baseline justify-between">
+                <span id="oled-temp-readout" class="font-mono text-headline-md text-dark-on-surface tabular-nums">24.6°C</span>
+                <span id="oled-hum-readout" class="font-mono text-mono-md text-dark-on-surface-variant tabular-nums">48.2% RH</span>
+              </div>
+              <div class="flex items-center justify-between font-mono text-mono-sm pt-1">
+                <span class="text-dark-on-surface-variant">MQTT: CONNECTED</span>
+                <span id="oled-relay-readout" class="text-dark-on-surface-variant">RELAY: OFF</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Hardware GPIO LEDs -->
+          <div class="grid grid-cols-3 gap-gutter-sm">
+            <div class="bg-dark-surface-container-high border border-dark-outline-variant rounded-md p-gutter-sm flex items-center gap-gutter-sm">
+              <span class="w-2.5 h-2.5 rounded-full bg-safe shrink-0" aria-hidden="true"></span>
+              <div class="flex flex-col">
+                <span class="font-mono text-mono-sm text-dark-on-surface">PWR</span>
+                <span class="font-body text-body-sm text-dark-on-surface-variant">3.3V OK</span>
+              </div>
+            </div>
+            <div class="bg-dark-surface-container-high border border-dark-outline-variant rounded-md p-gutter-sm flex items-center gap-gutter-sm">
+              <span id="relay-led-dot" class="w-2.5 h-2.5 rounded-full bg-dark-outline shrink-0" aria-hidden="true"></span>
+              <div class="flex flex-col">
+                <span class="font-mono text-mono-sm text-dark-on-surface">GPIO 26</span>
+                <span id="relay-led-text" class="font-body text-body-sm text-dark-on-surface-variant">Relay Low</span>
+              </div>
+            </div>
+            <div class="bg-dark-surface-container-high border border-dark-outline-variant rounded-md p-gutter-sm flex items-center gap-gutter-sm">
+              <span class="w-2.5 h-2.5 rounded-full bg-dark-primary shrink-0" aria-hidden="true"></span>
+              <div class="flex flex-col">
+                <span class="font-mono text-mono-sm text-dark-on-surface">GPIO 4</span>
+                <span class="font-body text-body-sm text-dark-on-surface-variant">DHT22 Poll</span>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Virtual Sensor Stimulus Controls -->
+        <article class="bg-dark-surface-container border border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md">
+          <header class="flex items-center justify-between">
+            <h3 class="font-headline text-headline-sm text-dark-on-surface">Virtual Sensor Stimulus</h3>
+            <span class="font-mono text-mono-sm text-dark-on-surface-variant">AI Rule Threshold: 32.0°C</span>
+          </header>
+
+          <label class="flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-label text-label-sm text-dark-on-surface-variant">DHT22 Temperature (GPIO 4)</span>
+              <span id="sim-temp-val" class="font-mono text-mono-sm text-dark-primary tabular-nums">24.6°C</span>
+            </div>
+            <input id="sim-temp-slider" type="range" min="15" max="42" step="0.2" value="24.6" class="w-full accent-dark-primary cursor-pointer">
+          </label>
+
+          <label class="flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-label text-label-sm text-dark-on-surface-variant">DHT22 Humidity</span>
+              <span id="sim-hum-val" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">48.2%</span>
+            </div>
+            <input id="sim-hum-slider" type="range" min="20" max="90" step="0.5" value="48.2" class="w-full accent-dark-primary cursor-pointer">
+          </label>
+        </article>
+
+      </section>
+
+      <!-- RIGHT COLUMN: Live Serial UART Terminal & FreeRTOS Telemetry -->
+      <section aria-label="Live Serial UART Terminal" class="lg:col-span-7 flex flex-col gap-gutter-md">
+
+        <!-- Serial Terminal Panel -->
+        <article class="bg-dark-surface-container border border-dark-outline-variant rounded-lg overflow-hidden flex flex-col">
+          <header class="bg-dark-surface-container-low border-b border-dark-outline-variant px-gutter-lg py-gutter-sm flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-dark-primary" style="font-size: 18px;" aria-hidden="true">terminal</span>
+              <h2 class="font-headline text-headline-sm text-dark-on-surface">Live Serial UART Monitor</h2>
+              <span class="px-gutter-sm py-0.5 rounded bg-dark-surface-container-lowest border border-dark-outline-variant font-mono text-mono-sm text-dark-on-surface-variant">115200 baud</span>
+            </div>
+            <div class="flex items-center gap-gutter-xs">
+              <button type="button" class="px-gutter-sm py-1 rounded bg-dark-primary text-dark-on-primary font-label text-label-sm">All</button>
+              <button type="button" class="px-gutter-sm py-1 rounded bg-dark-surface-container-high text-dark-on-surface-variant border border-dark-outline-variant font-label text-label-sm">INFO</button>
+              <button type="button" class="px-gutter-sm py-1 rounded bg-dark-surface-container-high text-dark-on-surface-variant border border-dark-outline-variant font-label text-label-sm">MQTT</button>
+              <button id="clear-uart-btn" type="button" class="px-gutter-sm py-1 rounded bg-dark-surface-container-high text-dark-on-surface-variant border border-dark-outline-variant hover:text-dark-on-surface font-label text-label-sm">Clear</button>
+            </div>
+          </header>
+
+          <pre id="sim-uart-log" class="bg-dark-surface-container-lowest p-gutter-lg font-mono text-mono-sm text-dark-on-surface-variant overflow-x-auto h-96 overflow-y-auto leading-relaxed">[00:00.012] rst:0x1 (POWERON_RESET), boot:0x13 (SPI_FAST_FLASH_BOOT)
+[00:00.088] configsip: 0, SPIWP:0xee, clk_drv:0x00, mode:DIO, flash_size:4MB
+[00:00.145] [esp-studio] Initialized 5 modules: Wi-Fi, MQTT, DHT22, Relay, SSD1306
+[00:00.418] [wifi] Connected to Lab_IoT_24GHz (RSSI -54 dBm, IP 192.168.1.114)
+[00:00.892] [mqtt] Connected to mqtt://192.168.1.40:1883 (clientId=esp32-studio-a19c)
+[00:01.204] [dht22] GPIO 4 -&gt; Temp: 24.6 C, Humidity: 48.2%
+[00:01.210] [mqtt] PUB sensors/lab/climate {"temp":24.6,"hum":48.2,"relay":false}
+[00:16.205] [dht22] GPIO 4 -&gt; Temp: 24.6 C, Humidity: 48.2%
+[00:16.212] [ai-rule] Temp 24.6 C &lt;= 32.0 C threshold -> GPIO 26 Relay remains LOW</pre>
+
+          <!-- Serial Command Prompt -->
+          <form id="uart-cmd-form" class="bg-dark-surface-container-low border-t border-dark-outline-variant p-gutter-sm flex items-center gap-gutter-sm">
+            <span class="font-mono text-mono-md text-dark-primary pl-gutter-xs">&gt;</span>
+            <input
+              id="uart-cmd-input"
+              type="text"
+              placeholder="Send UART command (e.g. heap, wifi status, reboot)..."
+              class="flex-1 rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-gutter-sm py-1.5 font-mono text-mono-sm text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none"
+            >
+            <button type="submit" class="px-gutter-md py-1.5 rounded bg-dark-primary text-dark-on-primary font-label text-label-sm hover:bg-dark-secondary">Send</button>
+          </form>
+        </article>
+
+        <!-- FreeRTOS Task Telemetry -->
+        <article class="bg-dark-surface-container border border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-sm">
+          <header class="flex items-center justify-between">
+            <h3 class="font-headline text-headline-sm text-dark-on-surface">FreeRTOS Task Telemetry</h3>
+            <span class="font-mono text-mono-sm text-dark-on-surface-variant">4 Active Tasks</span>
+          </header>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-gutter-sm">
+            <div class="bg-dark-surface-container-high border border-dark-outline-variant rounded-md p-gutter-sm flex flex-col gap-1">
+              <span class="font-mono text-mono-sm text-dark-on-surface">wifi_task</span>
+              <span class="font-mono text-mono-sm text-dark-primary tabular-nums">CPU 4.2% · 2.1 KB</span>
+            </div>
+            <div class="bg-dark-surface-container-high border border-dark-outline-variant rounded-md p-gutter-sm flex flex-col gap-1">
+              <span class="font-mono text-mono-sm text-dark-on-surface">mqtt_loop</span>
+              <span class="font-mono text-mono-sm text-dark-primary tabular-nums">CPU 2.8% · 3.4 KB</span>
+            </div>
+            <div class="bg-dark-surface-container-high border border-dark-outline-variant rounded-md p-gutter-sm flex flex-col gap-1">
+              <span class="font-mono text-mono-sm text-dark-on-surface">dht_poll</span>
+              <span class="font-mono text-mono-sm text-safe tabular-nums">CPU 0.6% · 1.2 KB</span>
+            </div>
+            <div class="bg-dark-surface-container-high border border-dark-outline-variant rounded-md p-gutter-sm flex flex-col gap-1">
+              <span class="font-mono text-mono-sm text-dark-on-surface">oled_ui</span>
+              <span class="font-mono text-mono-sm text-safe tabular-nums">CPU 1.9% · 1.8 KB</span>
+            </div>
+          </div>
+        </article>
+
+      </section>
+
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const tempSlider = document.getElementById('sim-temp-slider');
+      const humSlider = document.getElementById('sim-hum-slider');
+      const uartLog = document.getElementById('sim-uart-log');
+
+      function updateSensors() {
+        const temp = parseFloat(tempSlider.value).toFixed(1);
+        const hum = parseFloat(humSlider.value).toFixed(1);
+        const tripped = parseFloat(temp) > 32.0;
+
+        document.getElementById('sim-temp-val').textContent = `${temp}°C`;
+        document.getElementById('sim-hum-val').textContent = `${hum}%`;
+        document.getElementById('oled-temp-readout').textContent = `${temp}°C`;
+        document.getElementById('oled-hum-readout').textContent = `${hum}% RH`;
+        document.getElementById('oled-relay-readout').textContent = tripped ? 'RELAY: ON' : 'RELAY: OFF';
+        document.getElementById('oled-relay-readout').className = tripped ? 'text-caution' : 'text-dark-on-surface-variant';
+
+        document.getElementById('relay-led-dot').className = `w-2.5 h-2.5 rounded-full shrink-0 ${tripped ? 'bg-caution' : 'bg-dark-outline'}`;
+        document.getElementById('relay-led-text').textContent = tripped ? 'Relay HIGH' : 'Relay Low';
+
+        uartLog.textContent += `\n[00:18.420] [dht22] Temp: ${temp} C, Humidity: ${hum}% | [ai-rule] Relay GPIO 26 -> ${tripped ? 'HIGH (TRIPPED)' : 'LOW'}`;
+        uartLog.scrollTop = uartLog.scrollHeight;
+      }
+
+      tempSlider.addEventListener('input', updateSensors);
+      humSlider.addEventListener('input', updateSensors);
+      document.getElementById('clear-uart-btn').addEventListener('click', () => { uartLog.textContent = '[uart] Terminal cleared.'; });
+      document.getElementById('sim-reset-btn').addEventListener('click', () => {
+        uartLog.textContent += '\n[00:00.000] rst:0x3 (SW_RESET) -> Rebooting QEMU ESP32...';
+        uartLog.scrollTop = uartLog.scrollHeight;
+      });
+      document.getElementById('uart-cmd-form').addEventListener('submit', e => {
+        e.preventDefault();
+        const inp = document.getElementById('uart-cmd-input');
+        if (!inp.value.trim()) return;
+        uartLog.textContent += `\n> ${inp.value}\n[cmd] OK: free_heap=188416 bytes, uptime=258s`;
+        inp.value = '';
+        uartLog.scrollTop = uartLog.scrollHeight;
+      });
+    })();
+  </script>
+</body>
+</html>
