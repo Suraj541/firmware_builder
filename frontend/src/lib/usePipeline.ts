@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import { bootSequence } from "@/lib/bootSim";
@@ -104,6 +104,15 @@ function formatError(detail: unknown, fallback: string): string {
       for (const [k, v] of Object.entries(fields as Record<string, unknown>)) {
         out.push(`• ${k}: ${String(v)}`);
       }
+    }
+    if (typeof log_tail === "string" && log_tail.trim()) {
+      out.push("", log_tail.trim());
+    }
+    if (!out.length) out.push(JSON.stringify(rest));
+    return out.join("\n");
+  }
+  return fallback;
+}
 
 /**
  * Drives stages 1 → 3 of the console. Stage 4 (flash) is driven by the user
@@ -162,7 +171,7 @@ export function usePipeline() {
         id: "validate",
         patch: { status: "running", progress: 0.15, startedAt: Date.now() },
       });
-      log("validate", "info", "Checking selection against features_catalog.json…");
+      log("validate", "info", "Checking selection against features_catalog.jsonâ€¦");
 
       if (!ctx.board) {
         dispatch({
@@ -219,7 +228,7 @@ export function usePipeline() {
       log(
         "validate",
         "info",
-        `Partition rule → ${partition.file} (${partition.otaCapable ? "OTA-capable" : "single slot"}).`,
+        `Partition rule â†’ ${partition.file} (${partition.otaCapable ? "OTA-capable" : "single slot"}).`,
       );
 
       for (const warning of detectPinWarnings(ctx.catalog, board, ctx.enabled, ctx.pins)) {
@@ -238,6 +247,26 @@ export function usePipeline() {
           id: "validate",
           patch: {
             status: "error",
+            progress: 1,
+            summary: `${problems.length} rule violation(s)`,
+            endedAt: Date.now(),
+          },
+        });
+        dispatch({ type: "run/end", ok: false });
+        return;
+      }
+
+      dispatch({
+        type: "stage",
+        id: "validate",
+        patch: {
+          status: "success",
+          progress: 1,
+          summary: `${ctx.enabled.length} feature(s), 0 conflicts Â· ${Date.now() - t1} ms`,
+          endedAt: Date.now(),
+        },
+      });
+      log("validate", "ok", "All catalog, GPIO, and dependency rules passed.");
 
       // ---------- Stage 2: C++ Feature Merge & Compile (real) ----------
       dispatch({
@@ -246,7 +275,7 @@ export function usePipeline() {
         patch: { status: "running", progress: 0.05, startedAt: Date.now() },
       });
       log("compile", "info", `POST ${BUILD_API}`);
-      log("compile", "info", "Merging *_mod.h modules and rendering user_config.h…");
+      log("compile", "info", "Merging *_mod.h modules and rendering user_config.hâ€¦");
 
       // A build can legitimately take minutes (cold toolchain download), so the
       // bar creeps toward 0.9 on a timer instead of stalling at 0.
@@ -296,14 +325,14 @@ export function usePipeline() {
           patch: {
             status: "success",
             progress: 1,
-            summary: `${result.partition} · job ${result.job_id.slice(0, 8)}`,
+            summary: `${result.partition} Â· job ${result.job_id.slice(0, 8)}`,
             endedAt: Date.now(),
           },
         });
         log(
           "compile",
           "ok",
-          `firmware.bin ready — features [${result.features.join(", ") || "base"}], partition ${result.partition}.`,
+          `firmware.bin ready â€” features [${result.features.join(", ") || "base"}], partition ${result.partition}.`,
         );
         log("compile", "info", `Manifest ${API_ORIGIN}${result.manifest_url}`);
 
@@ -313,7 +342,7 @@ export function usePipeline() {
           id: "boot",
           patch: { status: "running", progress: 0.2, startedAt: Date.now() },
         });
-        log("boot", "info", "Booting the merged configuration in the model…");
+        log("boot", "info", "Booting the merged configuration in the modelâ€¦");
 
         const boot = bootSequence(ctx.catalog, board, ctx.enabled);
         for (const step of boot.steps) {
@@ -322,7 +351,7 @@ export function usePipeline() {
           log(
             "boot",
             step.level,
-            `${step.call} — ${step.detail}${step.heap ? ` (+${step.heap} B)` : ""}`,
+            `${step.call} â€” ${step.detail}${step.heap ? ` (+${step.heap} B)` : ""}`,
           );
         }
 
@@ -347,7 +376,7 @@ export function usePipeline() {
             status: boot.ok ? (boot.warnings.length ? "warning" : "success") : "error",
             progress: 1,
             summary: boot.ok
-              ? `Booted · ${pct}% heap${boot.warnings.length ? ` · ${boot.warnings.length} warning(s)` : ""}`
+              ? `Booted Â· ${pct}% heap${boot.warnings.length ? ` Â· ${boot.warnings.length} warning(s)` : ""}`
               : `${boot.errors.length} boot error(s)`,
             endedAt: Date.now(),
           },
@@ -402,34 +431,3 @@ export function usePipeline() {
 }
 
 export { BUILD_STAGES };
-
-            progress: 1,
-            summary: `${problems.length} rule violation(s)`,
-            endedAt: Date.now(),
-          },
-        });
-        dispatch({ type: "run/end", ok: false });
-        return;
-      }
-
-      dispatch({
-        type: "stage",
-        id: "validate",
-        patch: {
-          status: "success",
-          progress: 1,
-          summary: `${ctx.enabled.length} feature(s), 0 conflicts · ${Date.now() - t1} ms`,
-          endedAt: Date.now(),
-        },
-      });
-      log("validate", "ok", "All catalog, GPIO, and dependency rules passed.");
-
-    }
-    if (typeof log_tail === "string" && log_tail.trim()) {
-      out.push("", log_tail.trim());
-    }
-    if (!out.length) out.push(JSON.stringify(rest));
-    return out.join("\n");
-  }
-  return fallback;
-}
