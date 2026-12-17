@@ -26,6 +26,7 @@ timeout, and its flash image is written into a private temp directory.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -416,16 +417,23 @@ def _watch_boot(proc: "subprocess.Popen[bytes]", chip_family: str, timeout: int)
 
 
 
-def _decode(value: Any) -> str:
-    if value is None:
-        return ""
-    if isinstance(value, bytes):
-        return value.decode("utf-8", errors="replace")
-    return str(value)
-
-
 def _judge_boot(output: str, chip_family: str) -> CheckResult:
     log = _tail(output, 18)
+    if "phy_module_has_clock_bits" in output:
+        return CheckResult(
+            "Simulation boot test", "skipped",
+            "app started, then hit the Wi-Fi PHY assert (QEMU emulates no radio).", log,
+        )
+    if "Guru Meditation Error" in output or "Backtrace:" in output:
+        return CheckResult(
+            "Simulation boot test", "failed",
+            "firmware panicked during QEMU boot.", log,
+        )
+    if "invalid header" in output:
+        return CheckResult(
+            "Simulation boot test", "failed",
+            "ROM loader reported invalid image header.", log,
+        )
     if BOOT_BANNER in output:
         if BOOT_SETUP_DONE in output:
             return CheckResult(
@@ -436,11 +444,15 @@ def _judge_boot(output: str, chip_family: str) -> CheckResult:
             "Simulation boot test", "passed",
             f"{chip_family} booted in QEMU and reached setup().", log,
         )
-    if "rst:" in output and "boot:" in output:
+    if "rst:" in output or "boot:" in output:
         return CheckResult(
             "Simulation boot test", "failed",
             "chip reset but the application never reached setup().", log,
         )
+    return CheckResult(
+        "Simulation boot test", "failed",
+        "no boot banner observed on UART.", log,
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -485,8 +497,6 @@ def verify_build(
 
 
 def _pio_env() -> Dict[str, str]:
-    import os
-
     return {**os.environ, "PLATFORMIO_SETTING_ENABLE_TELEMETRY": "No"}
 
 
