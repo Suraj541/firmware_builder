@@ -6,10 +6,11 @@ import { Card } from "@/components/Card";
 import { ConfigFields } from "@/components/ConfigFields";
 import { FeatureList } from "@/components/FeatureList";
 import { PinAssignments } from "@/components/PinAssignments";
+import { buildPayload } from "@/lib/payload";
 import {
+  ALL_PIN_KEYS,
   enableFeature,
   featureForPinKey,
-  pinBlockReason,
   reconcilePins,
   requiredBy,
 } from "@/lib/pins";
@@ -36,10 +37,13 @@ export function Dashboard({ catalog }: { catalog: Catalog }) {
 
   const requiredFields = useMemo(
     () =>
-      enabled.flatMap(
-        (fid) =>
-          catalog.features.find((f) => f.id === fid)?.config_fields ?? [],
-      ),
+      enabled
+        .flatMap(
+          (fid) =>
+            catalog.features.find((f) => f.id === fid)?.config_fields ?? [],
+        )
+        // GPIO keys are assigned by dropdowns, not typed into Configuration.
+        .filter((key) => !ALL_PIN_KEYS.has(key)),
     [catalog, enabled],
   );
 
@@ -84,11 +88,10 @@ export function Dashboard({ catalog }: { catalog: Catalog }) {
       ? `Fill in valid values for: ${invalidFields.join(", ")}`
       : null;
 
-  const payload = {
-    board_id: boardId,
-    features: enabled,
-    config: { ...config, ...resolvedPins },
-  };
+  const payload = useMemo(
+    () => buildPayload(catalog, boardId, enabled, config, resolvedPins),
+    [catalog, boardId, enabled, config, resolvedPins],
+  );
 
   return (
     <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6 sm:py-12">
@@ -161,15 +164,10 @@ export function Dashboard({ catalog }: { catalog: Catalog }) {
         <Card step="5" title="Build &amp; flash">
           <BuildPanel
             board={board}
-            payload={payload}
+            phase={phase}
             blockedReason={blockedReason}
+            onBuild={() => build(payload)}
           />
-          {phase.kind === "done" && (
-            <p className="mt-3 text-xs text-zinc-500 dark:text-zinc-400">
-              Rebuild after changing any option — the flashed image must match
-              the selection shown here.
-            </p>
-          )}
         </Card>
       </div>
 
