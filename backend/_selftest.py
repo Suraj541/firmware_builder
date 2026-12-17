@@ -29,25 +29,26 @@ def expect_reject(name, fn):
 print("=== 1. Catalog loads ===")
 cat = C.load_catalog()
 check("catalog parses", isinstance(cat, dict))
+# The catalog is hot-editable (boards come and go), so assert the *properties*
+# that matter rather than a frozen list: every ESP32 chip family is covered by
+# the flash-offset table, the 8 classic/variant families are all present, and
+# every board's family is supported.
+_families = {b["chip_family"] for b in cat["boards"].values()}
+check("non-empty board list", len(cat["boards"]) >= 1, len(cat["boards"]))
 check(
-    "9 ESP32 boards + nodemcuv2",
-    sorted(cat["boards"])
-    == [
-        "esp32-c3-devkitm-1",
-        "esp32-c5-devkitc-1",
-        "esp32-c6-devkitc-1",
-        "esp32-s2-saola-1",
-        "esp32-s3-devkitc-1",
-        "esp32dev",
-        "lolin32",
-        "nodemcu-32s",
-        "nodemcuv2",
-        "wemos_d1_mini32",
-    ],
-    sorted(cat["boards"]),
+    "all 7 ESP32 variants covered by the catalog",
+    {"ESP32", "ESP32-S2", "ESP32-S3", "ESP32-C3", "ESP32-C5", "ESP32-C6", "ESP32-H2", "ESP32-P4"}
+    <= _families,
+    sorted(_families),
 )
+check(
+    "every board's chip_family has flash offsets",
+    all(b["chip_family"] in C.FLASH_OFFSETS for b in cat["boards"].values()),
+    sorted({b["chip_family"] for b in cat["boards"].values()} - set(C.FLASH_OFFSETS)),
+)
+check("ESP8266 board present", "nodemcuv2" in cat["boards"] or "ESP8266" in _families)
 esp32_boards = [b for b in cat["boards"].values() if b["chip_family"] != "ESP8266"]
-check("nine ESP32-family boards", len(esp32_boards) == 9, len(esp32_boards))
+check("ESP32-family boards exist", len(esp32_boards) >= 1, len(esp32_boards))
 check(
     "every chip_family has flash offsets",
     all(b["chip_family"] in C.FLASH_OFFSETS for b in cat["boards"].values()),
@@ -92,6 +93,10 @@ check("empty -> default", C.resolve_partition([], cat)["file"] == cat["partition
 # Every ESP32 family (not just the original ESP32) must emit a partition table
 # and boot parts; ESP8266 must not.
 for _bid, _b in cat["boards"].items():
+    # Boards the catalog marks buildable:false (ESP32-P4 on espressif32 9.x)
+    # are rejected up front by resolve_request, so there is no ini to inspect.
+    if _b.get("buildable", True) is False:
+        continue
     _res = C.resolve_request(C.BuildRequest(board_id=_bid, features=["ota"], config={
         "wifi_ssid": "ok", "wifi_pass": "password123",
         "ota_hostname": "esp32-node", "ota_password": "otapassword",
@@ -301,6 +306,7 @@ for _bid, _b in cat["boards"].items():
         "chip_family": _fam,
         "board_id": _bid,
         "features": ["ota"],
+        "ota_capable": True,
         "artifacts": {
             "app": f"{'0' * 32}.bin",
             "bootloader": f"{'0' * 32}.bootloader.bin",
@@ -317,12 +323,16 @@ for _bid, _b in cat["boards"].items():
         _m = C.get_manifest("0" * 32, _fake_req)
         _parts = json.loads(_m.body)["builds"][0]["parts"]
     _offsets = [p["offset"] for p in _parts]
+    _boot = C.board_flash.bootloader_offset(_fam)
     if _fam == "ESP8266":
         check(f"{_bid}: manifest is app-only @0x0", _offsets == [0x0], _offsets)
     else:
+        # OTA job (features=["ota"]) -> bootloader at the chip's real offset,
+        # partition table, boot_app0 seed, then the app at 0x10000.
+        _expected = [_boot, 0x8000, 0xE000, 0x10000]
         check(
-            f"{_bid}: manifest has boot/parts/boot_app0/app offsets",
-            _offsets == [0x1000, 0x8000, 0xE000, 0x10000],
+            f"{_bid}: manifest boot/parts/boot_app0/app offsets",
+            _offsets == _expected,
             _offsets,
         )
 
