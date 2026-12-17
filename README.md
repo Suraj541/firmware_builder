@@ -4,12 +4,12 @@ Web-based custom firmware generator and browser USB flasher for **ESP32** and **
 
 ## Features
 - **Modular Feature Selection:** Toggle Wi-Fi, MQTT, DHT22, Relay, OLED, and OTA updates.
-- **Hardware Safety Validation:** Blocks ESP32/ESP8266 strapping pins (GPIO 0, 2, 12, 15) and input-only pins (GPIO 34–39) for outputs.
+- **Hardware Safety Validation:** Blocks ESP32/ESP8266 strapping pins (GPIO 0, 2, 12, 15) and input-only pins (GPIO 34â€“39) for outputs.
 - **Native Cloud Compilation:** Uses FastAPI + PlatformIO Core CLI to compile custom .bin binaries on demand.
 - **Browser USB Flashing:** Flash compiled firmware directly from Chrome/Edge via **ESP Web Tools** (Web Serial API).
 
 ## Project Structure
-- rontend/ — Next.js + Tailwind CSS + ESP Web Tools UI
-- ackend/ — FastAPI + PlatformIO native compiler service
-- irmware_core/ — Modular #ifdef C++ firmware templates
-- eatures_catalog.json — Board pinouts, feature flags, and library dependencies
+- frontend/ â€” Next.js + Tailwind CSS + ESP Web Tools UI
+- backend/ â€” FastAPI + PlatformIO native compiler service
+- firmware_core/ â€” Modular #ifdef C++ firmware templates
+- features_catalog.json â€” Board pinouts, feature flags, and library dependencies
