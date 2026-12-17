@@ -1,0 +1,313 @@
+"use client";
+
+import type { AiSettings } from "@/lib/aiSettings";
+import { validateSettings } from "@/lib/aiSettings";
+import { API_ORIGIN } from "@/lib/useBuild";
+
+export type StudioStageId =
+  | "discover"
+  | "merge"
+  | "compile"
+  | "boot"
+  | "flash"
+  | "validate";
+
+export type StudioStageStatus =
+  | "pending"
+  | "running"
+  | "success"
+  | "error"
+  | "skipped"
+  | "warning";
+
+export interface M5BurnerItem {
+  fid: string;
+  name: string;
+  author: string;
+  category: string;
+  description: string;
+  github?: string;
+  downloads: number;
+  likes: number | null;
+  tags: string[];
+  version?: string;
+  matched_terms?: string[];
+  board_match?: boolean;
+  source?: string;
+}
+
+export interface M5BurnerSearchResponse {
+  source: "live" | "cache";
+  query: string;
+  board_id: string | null;
+  preferred_categories: string[];
+  total_matches: number;
+  items: M5BurnerItem[];
+}
+
+export interface BackendStage {
+  id: StudioStageId;
+  name: string;
+  status: StudioStageStatus;
+  summary: string;
+  log: string[];
+  stage?: number;
+}
+
+export interface ModuleSourceFile {
+  id?: string;
+  path: string;
+  content: string;
+}
+
+export interface DiscoverMergeResult {
+  job_id: string;
+  board_id: string;
+  board_name: string;
+  chip_family: string;
+  features: string[];
+  partition: string;
+  ota_capable: boolean;
+  manifest_url: string;
+  bin_url: string;
+  full_image_url: string;
+  source_zip_url: string;
+  size_bytes?: number;
+  uart_log: string;
+  references: M5BurnerItem[];
+  source_preview: {
+    platformio_ini: string;
+    user_config_h: string;
+    main_cpp: string;
+    modules: ModuleSourceFile[];
+  };
+  synthesized: {
+    requested_functions: string[];
+    selected_features: string[];
+    partition: string;
+    ai_used: boolean;
+    summary: string;
+    config: Record<string, unknown>;
+  };
+  simulation: {
+    status: string;
+    summary: string;
+    machine: string;
+    checks: Array<{ name: string; status: string; detail?: string }>;
+    uart_log: string;
+  };
+  stages: BackendStage[];
+}
+
+export interface AiDiscoverMergePayload {
+  board_id: string;
+  requested_functions: string[];
+  features: string[];
+  config: Record<string, string | number | boolean>;
+  custom_rule_prompt?: string;
+}
+
+export function aiHeadersFromSettings(
+  settings: AiSettings | null,
+): Record<string, string> {
+  if (!settings || !validateSettings(settings).ok) {
+    return {};
+  }
+  const headers: Record<string, string> = {
+    "X-AI-Provider": settings.provider,
+    "X-AI-Base-Url": settings.baseUrl.trim(),
+    "X-AI-Model": settings.model.trim(),
+  };
+  if (settings.apiKey.trim()) {
+    headers["X-AI-Api-Key"] = settings.apiKey.trim();
+  }
+  return headers;
+}
+
+export async function searchM5Burner(
+  params: {
+    q?: string;
+    board?: string;
+    category?: string;
+    limit?: number;
+  },
+  signal?: AbortSignal,
+): Promise<M5BurnerSearchResponse> {
+  const qs = new URLSearchParams();
+  if (params.q) qs.set("q", params.q);
+  if (params.board) qs.set("board", params.board);
+  if (params.category && params.category !== "All") {
+    qs.set("category", params.category);
+  }
+  if (params.limit) qs.set("limit", String(params.limit));
+
+  const res = await fetch(`${API_ORIGIN}/api/m5burner/search?${qs.toString()}`, {
+    signal,
+    cache: "no-store",
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(
+      typeof body?.detail === "string"
+        ? body.detail
+        : `M5Burner catalog search failed (HTTP ${res.status})`,
+    );
+  }
+  return body as M5BurnerSearchResponse;
+}
+
+export interface StreamCallbacks {
+  onStage?: (stage: BackendStage & { stage: number }) => void;
+  onDiscovery?: (references: M5BurnerItem[]) => void;
+  onSynthesis?: (data: { features: string[]; partition: string }) => void;
+  onUartLine?: (line: string) => void;
+}
+
+export async function streamAiDiscoverAndMerge(
+  payload: AiDiscoverMergePayload,
+  aiSettings: AiSettings | null,
+  callbacks: StreamCallbacks,
+  signal?: AbortSignal,
+): Promise<DiscoverMergeResult> {
+  const res = await fetch(`${API_ORIGIN}/api/ai-discover-and-merge?stream=1`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/x-ndjson",
+      ...aiHeadersFromSettings(aiSettings),
+    },
+    body: JSON.stringify(payload),
+    signal,
+  });
+
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => null);
+    throw new Error(extractBackendError(errBody?.detail) ?? `HTTP ${res.status}`);
+  }
+
+  const contentType = res.headers.get("content-type") ?? "";
+  if (contentType.includes("application/json") || !res.body) {
+    return (await res.json()) as DiscoverMergeResult;
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let finalResult: DiscoverMergeResult | null = null;
+
+  const handleLine = (line: string) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    let event: Record<string, unknown>;
+    try {
+      event = JSON.parse(trimmed) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+    const kind = event.type;
+    if (kind === "stage") {
+      callbacks.onStage?.(event as unknown as BackendStage & { stage: number });
+    } else if (kind === "discovery") {
+      callbacks.onDiscovery?.((event.references as M5BurnerItem[]) ?? []);
+    } else if (kind === "synthesis") {
+      callbacks.onSynthesis?.({
+        features: (event.features as string[]) ?? [],
+        partition: String(event.partition ?? ""),
+      });
+    } else if (kind === "uart") {
+      if (typeof event.line === "string") callbacks.onUartLine?.(event.line);
+    } else if (kind === "error") {
+      const msg = extractBackendError(event.detail) ?? "AI pipeline failed";
+      throw new Error(msg);
+    } else if (kind === "complete") {
+      finalResult = event.payload as DiscoverMergeResult;
+    }
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let nl = buffer.indexOf("\n");
+    while (nl !== -1) {
+      handleLine(buffer.slice(0, nl));
+      buffer = buffer.slice(nl + 1);
+      nl = buffer.indexOf("\n");
+    }
+  }
+  if (buffer.trim()) handleLine(buffer);
+
+  if (!finalResult) {
+    throw new Error("Build stream ended before releasing firmware artifacts.");
+  }
+  return finalResult;
+}
+
+function extractBackendError(detail: unknown): string | null {
+  if (!detail) return null;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    return detail
+      .map((item) =>
+        typeof item?.msg === "string" ? item.msg : JSON.stringify(item),
+      )
+      .join("\n");
+  }
+  if (typeof detail === "object") {
+    const d = detail as Record<string, unknown>;
+    const parts: string[] = [];
+    if (typeof d.error === "string") parts.push(d.error);
+    if (Array.isArray(d.issues) && d.issues.length) {
+      parts.push(d.issues.map((x) => `• ${String(x)}`).join("\n"));
+    }
+    if (typeof d.log_tail === "string" && d.log_tail.trim()) {
+      parts.push(d.log_tail.trim());
+    }
+    if (parts.length) return parts.join("\n");
+    return JSON.stringify(detail);
+  }
+  return null;
+}
+
+export const INITIAL_5_STAGES: BackendStage[] = [
+  {
+    stage: 1,
+    id: "discover",
+    name: "1. M5Burner Likes/Downloads Discovery",
+    status: "pending",
+    summary: "Waiting to query top-liked community firmwares",
+    log: [],
+  },
+  {
+    stage: 2,
+    id: "merge",
+    name: "2. AI C++ Function Merge",
+    status: "pending",
+    summary: "Map requested functions to #ifdef modules & safe GPIOs",
+    log: [],
+  },
+  {
+    stage: 3,
+    id: "compile",
+    name: "3. PlatformIO Compile",
+    status: "pending",
+    summary: "Compile merged C++ project to firmware.bin",
+    log: [],
+  },
+  {
+    stage: 4,
+    id: "boot",
+    name: "4. QEMU Simulation Boot Test",
+    status: "pending",
+    summary: "Boot 4MB qemu_flash.bin & scan serial UART",
+    log: [],
+  },
+  {
+    stage: 5,
+    id: "flash",
+    name: "5. Ready to Flash",
+    status: "pending",
+    summary: "Expose .bin, 4MB full image, .zip & WebUSB manifest",
+    log: [],
+  },
+];
