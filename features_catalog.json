@@ -1,5 +1,5 @@
 {
-  "$schema_version": "2.1",
+  "$schema_version": "3.0",
   "boards": {
     "esp32dev": {
       "name": "ESP32 DevKit V1",
@@ -896,23 +896,78 @@
     {
       "id": "wifi",
       "name": "Wi-Fi Station Manager",
-      "category": "Connectivity",
+      "category": "connectivity",
       "flag": "FEATURE_WIFI",
-      "module": "wifi_mod.h",
+      "module": "modules/wifi_mod.h",
       "requires": [],
       "lib_deps": [],
       "config_fields": [
         "wifi_ssid",
         "wifi_pass"
       ],
-      "pin_type": null
+      "optional_config_fields": [],
+      "pin_type": null,
+      "description": "Non-blocking STA association with 1->30 s backoff."
+    },
+    {
+      "id": "ble_beacon",
+      "name": "BLE Beacon",
+      "category": "connectivity",
+      "flag": "FEATURE_BLE_BEACON",
+      "module": "modules/ble_beacon_mod.h",
+      "requires": [],
+      "lib_deps": [],
+      "config_fields": [],
+      "optional_config_fields": [
+        "ble_name",
+        "ble_manufacturer_id"
+      ],
+      "pin_type": null,
+      "description": "Advertises a manufacturer-specific BLE beacon frame.",
+      "notes": "ESP32 only. Uses the BLE library bundled with the Arduino core; no external dependency is required."
+    },
+    {
+      "id": "esp_now",
+      "name": "ESP-NOW Peer Link",
+      "category": "connectivity",
+      "flag": "FEATURE_ESP_NOW",
+      "module": "modules/esp_now_mod.h",
+      "requires": [],
+      "lib_deps": [],
+      "config_fields": [],
+      "optional_config_fields": [
+        "esp_now_channel",
+        "esp_now_peer_mac"
+      ],
+      "pin_type": null,
+      "description": "Connectionless ESP-NOW peer transport on the 2.4 GHz radio.",
+      "notes": "ESP32 only. Brings the radio up in STA mode without joining an access point, so it runs alongside or without Wi-Fi."
+    },
+    {
+      "id": "captive_portal",
+      "name": "Captive Portal",
+      "category": "connectivity",
+      "flag": "FEATURE_CAPTIVE_PORTAL",
+      "module": "modules/captive_portal_mod.h",
+      "requires": [
+        "wifi"
+      ],
+      "lib_deps": [],
+      "config_fields": [],
+      "optional_config_fields": [
+        "portal_ssid",
+        "portal_password"
+      ],
+      "pin_type": null,
+      "description": "DNS-hijack captive portal for first-run Wi-Fi setup.",
+      "notes": "Raises a softAP while the station is unassociated and tears it down as soon as the station connects."
     },
     {
       "id": "mqtt",
       "name": "MQTT Telemetry Client",
-      "category": "Connectivity",
+      "category": "telemetry",
       "flag": "FEATURE_MQTT",
-      "module": "mqtt_mod.h",
+      "module": "modules/mqtt_mod.h",
       "requires": [
         "wifi"
       ],
@@ -927,56 +982,201 @@
         "mqtt_port",
         "mqtt_client_id"
       ],
-      "pin_type": null
+      "pin_type": null,
+      "description": "Publishes telemetry to an MQTT broker with reconnect backoff."
+    },
+    {
+      "id": "http_webhook",
+      "name": "HTTP Webhook",
+      "category": "telemetry",
+      "flag": "FEATURE_HTTP_WEBHOOK",
+      "module": "modules/http_webhook_mod.h",
+      "requires": [
+        "wifi"
+      ],
+      "lib_deps": [],
+      "config_fields": [
+        "webhook_url"
+      ],
+      "optional_config_fields": [
+        "webhook_interval_ms"
+      ],
+      "pin_type": null,
+      "description": "POSTs a JSON body to an HTTP(S) endpoint on an interval.",
+      "notes": "Only http:// and https:// URLs are accepted."
+    },
+    {
+      "id": "websocket",
+      "name": "WebSocket Client",
+      "category": "telemetry",
+      "flag": "FEATURE_WEBSOCKET",
+      "module": "modules/websocket_mod.h",
+      "requires": [
+        "wifi"
+      ],
+      "lib_deps": [
+        "links2004/WebSockets@^2.4.1"
+      ],
+      "config_fields": [
+        "ws_host"
+      ],
+      "optional_config_fields": [
+        "ws_port",
+        "ws_path"
+      ],
+      "pin_type": null,
+      "description": "Persistent WebSocket client for low-latency telemetry."
     },
     {
       "id": "dht22",
       "name": "DHT22 Temp & Humidity",
-      "category": "Sensors",
+      "category": "sensors",
       "flag": "FEATURE_DHT22",
-      "module": "dht22_mod.h",
+      "module": "modules/dht22_mod.h",
       "requires": [],
       "lib_deps": [
         "adafruit/DHT sensor library@^1.4.6",
         "adafruit/Adafruit Unified Sensor@^1.1.14"
       ],
-      "pin_type": "digital_io",
       "config_fields": [
         "dht_pin"
-      ]
+      ],
+      "optional_config_fields": [],
+      "pin_type": "digital_io",
+      "description": "5 s cached temperature/humidity with NaN and checksum guard."
+    },
+    {
+      "id": "bme280",
+      "name": "BME280 Temp / Humidity / Pressure",
+      "category": "sensors",
+      "flag": "FEATURE_BME280",
+      "module": "modules/bme280_mod.h",
+      "requires": [],
+      "lib_deps": [
+        "adafruit/Adafruit BME280 Library@^2.2.4",
+        "adafruit/Adafruit Unified Sensor@^1.1.14"
+      ],
+      "config_fields": [],
+      "optional_config_fields": [
+        "bme_sda",
+        "bme_scl",
+        "bme_addr"
+      ],
+      "pin_type": "i2c",
+      "description": "I2C pressure/temperature/humidity sensor, 2 s cache.",
+      "notes": "Falls back to the board default_i2c pins when bme_sda/bme_scl are omitted. Address defaults to 0x77."
+    },
+    {
+      "id": "mpu6050",
+      "name": "MPU6050 6-Axis IMU",
+      "category": "sensors",
+      "flag": "FEATURE_MPU6050",
+      "module": "modules/mpu6050_mod.h",
+      "requires": [],
+      "lib_deps": [
+        "adafruit/Adafruit MPU6050@^2.2.6"
+      ],
+      "config_fields": [],
+      "optional_config_fields": [
+        "mpu_sda",
+        "mpu_scl",
+        "mpu_addr"
+      ],
+      "pin_type": "i2c",
+      "description": "Accelerometer + gyroscope over I2C, 100 ms cache.",
+      "notes": "Falls back to the board default_i2c pins. Address defaults to 0x68."
+    },
+    {
+      "id": "ultrasonic",
+      "name": "HC-SR04 Ultrasonic Ranger",
+      "category": "sensors",
+      "flag": "FEATURE_ULTRASONIC",
+      "module": "modules/ultrasonic_mod.h",
+      "requires": [],
+      "lib_deps": [],
+      "config_fields": [
+        "ultrasonic_trig_pin",
+        "ultrasonic_echo_pin"
+      ],
+      "optional_config_fields": [
+        "ultrasonic_max_cm"
+      ],
+      "pin_type": "digital_io",
+      "description": "Ping-based distance in cm with a non-blocking timeout.",
+      "notes": "ECHO is a 5 V output; use a divider on 3.3 V-only parts. Out-of-range reads are reported as invalid, never as 0 cm."
     },
     {
       "id": "relay",
       "name": "Relay Output Switch",
-      "category": "Actuators",
+      "category": "actuators_ui",
       "flag": "FEATURE_RELAY",
-      "module": "relay_mod.h",
+      "module": "modules/relay_mod.h",
       "requires": [],
       "lib_deps": [],
-      "pin_type": "digital_out",
       "config_fields": [
         "relay_pin"
       ],
       "optional_config_fields": [
         "relay_active_low",
         "relay_default_on"
-      ]
+      ],
+      "pin_type": "digital_out",
+      "description": "Latch-safe relay driver with active-low/default-on options."
+    },
+    {
+      "id": "servo",
+      "name": "Servo Actuator",
+      "category": "actuators_ui",
+      "flag": "FEATURE_SERVO",
+      "module": "modules/servo_mod.h",
+      "requires": [],
+      "lib_deps": [
+        "madhephaestus/ESP32Servo@^3.0.7"
+      ],
+      "config_fields": [
+        "servo_pin"
+      ],
+      "optional_config_fields": [
+        "servo_min_us",
+        "servo_max_us",
+        "servo_default_deg"
+      ],
+      "pin_type": "digital_out",
+      "description": "Angle-controlled servo with clamped travel.",
+      "notes": "Uses ESP32Servo on ESP32 and the core Servo library on ESP8266."
+    },
+    {
+      "id": "neopixel",
+      "name": "NeoPixel RGB Strip",
+      "category": "actuators_ui",
+      "flag": "FEATURE_NEOPIXEL",
+      "module": "modules/neopixel_mod.h",
+      "requires": [],
+      "lib_deps": [
+        "adafruit/Adafruit NeoPixel@^1.12.3"
+      ],
+      "config_fields": [
+        "neopixel_pin"
+      ],
+      "optional_config_fields": [
+        "neopixel_count",
+        "neopixel_brightness"
+      ],
+      "pin_type": "digital_out",
+      "description": "Addressable RGB strip with a compile-time brightness cap."
     },
     {
       "id": "oled",
-      "name": "SSD1306 128x64 OLED Status Display",
-      "category": "Displays & UI",
+      "name": "SSD1306 128x64 OLED",
+      "category": "actuators_ui",
       "flag": "FEATURE_OLED",
-      "module": "oled_mod.h",
+      "module": "modules/oled_mod.h",
       "requires": [],
       "lib_deps": [
         "adafruit/Adafruit SSD1306@^2.5.13",
         "adafruit/Adafruit GFX Library@^1.11.11",
         "adafruit/Adafruit BusIO@^1.16.2"
       ],
-      "pin_type": "i2c",
-      "bus": "I2C",
-      "i2c_address": "0x3C",
       "config_fields": [],
       "optional_config_fields": [
         "oled_sda",
@@ -984,14 +1184,42 @@
         "oled_addr",
         "oled_refresh_ms"
       ],
-      "notes": "Defaults to the board default_i2c pins (ESP32: 21/22, ESP8266: 4/5) when oled_sda/oled_scl are omitted."
+      "pin_type": "i2c",
+      "description": "I2C status display with a 1 s refresh throttle.",
+      "notes": "Falls back to the board default_i2c pins when omitted."
+    },
+    {
+      "id": "tft",
+      "name": "TFT SPI Display (ST7735/ST7789)",
+      "category": "actuators_ui",
+      "flag": "FEATURE_TFT",
+      "module": "modules/tft_mod.h",
+      "requires": [],
+      "lib_deps": [
+        "adafruit/Adafruit ST7735 and ST7789 Library@^1.10.4",
+        "adafruit/Adafruit GFX Library@^1.11.11",
+        "adafruit/Adafruit BusIO@^1.16.2"
+      ],
+      "config_fields": [
+        "tft_cs_pin",
+        "tft_dc_pin"
+      ],
+      "optional_config_fields": [
+        "tft_rst_pin",
+        "tft_sck_pin",
+        "tft_mosi_pin",
+        "tft_bl_pin"
+      ],
+      "pin_type": "spi",
+      "description": "SPI TFT status panel driven by hardware SPI.",
+      "notes": "SCK/MOSI default to the board's SPI pins when omitted."
     },
     {
       "id": "ota",
-      "name": "ArduinoOTA Network Firmware Updates",
-      "category": "System",
+      "name": "ArduinoOTA Updates",
+      "category": "system",
       "flag": "FEATURE_OTA",
-      "module": "ota_mod.h",
+      "module": "modules/ota_mod.h",
       "requires": [
         "wifi"
       ],
@@ -1005,7 +1233,46 @@
       ],
       "pin_type": null,
       "partition_requirement": "ota",
-      "notes": "Forces the dual-slot min_spiffs.csv partition table. Cannot build against huge_app.csv."
+      "description": "Network firmware updates with progress/error logging.",
+      "notes": "Forces the dual-slot min_spiffs.csv partition table."
+    },
+    {
+      "id": "deep_sleep",
+      "name": "Deep Sleep Scheduler",
+      "category": "system",
+      "flag": "FEATURE_DEEP_SLEEP",
+      "module": "modules/deep_sleep_mod.h",
+      "requires": [],
+      "lib_deps": [],
+      "config_fields": [],
+      "optional_config_fields": [
+        "deep_sleep_seconds",
+        "deep_sleep_wake_pin"
+      ],
+      "pin_type": null,
+      "description": "Timed and pin-wake deep sleep between sample cycles.",
+      "notes": "ESP8266 has no pin wake; only the timer source is used there."
+    },
+    {
+      "id": "sd_logger",
+      "name": "SD Card Logger",
+      "category": "system",
+      "flag": "FEATURE_SD_LOGGER",
+      "module": "modules/sd_logger_mod.h",
+      "requires": [],
+      "lib_deps": [],
+      "config_fields": [
+        "sd_cs_pin"
+      ],
+      "optional_config_fields": [
+        "sd_sck_pin",
+        "sd_miso_pin",
+        "sd_mosi_pin",
+        "sd_log_interval_ms"
+      ],
+      "pin_type": "spi",
+      "description": "Appends CSV telemetry rows to an SD card on an interval.",
+      "notes": "Uses the SD library bundled with both cores."
     }
   ],
   "chip_families": {
@@ -1452,5 +1719,32 @@
     ],
     "generated_by": "backend/sync_espressif_boards.py",
     "note": "The Espressif index enumerates board names only; GPIO capability comes from the per-family datasheet table in the sync script and board ids/flash sizes come from the installed PlatformIO platform."
-  }
+  },
+  "feature_categories": [
+    {
+      "id": "connectivity",
+      "name": "Connectivity",
+      "description": "Radio and network bring-up."
+    },
+    {
+      "id": "telemetry",
+      "name": "Telemetry",
+      "description": "Outbound data transport."
+    },
+    {
+      "id": "sensors",
+      "name": "Sensors",
+      "description": "Input transducers sampled from loop()."
+    },
+    {
+      "id": "actuators_ui",
+      "name": "Actuators & UI",
+      "description": "Outputs and displays."
+    },
+    {
+      "id": "system",
+      "name": "System",
+      "description": "Lifecycle, update and storage services."
+    }
+  ]
 }

@@ -1,4 +1,4 @@
-import { Dashboard } from "@/components/Dashboard";
+import { Launcher } from "@/components/Launcher";
 import { loadCatalog } from "@/lib/catalog";
 
 // The catalog is read on every request so edits to features_catalog.json show
@@ -7,5 +7,5 @@ export const dynamic = "force-dynamic";
 
 export default async function Home() {
   const catalog = await loadCatalog();
-  return <Dashboard catalog={catalog} />;
+  return <Launcher catalog={catalog} />;
 }
