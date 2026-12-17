@@ -24,6 +24,7 @@
 #else
 
   #if defined(ESP32)
+    #include <Network.h>
     #include <WiFi.h>
     #include <WebServer.h>
     #include <DNSServer.h>
