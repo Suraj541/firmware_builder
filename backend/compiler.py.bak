@@ -1,0 +1,765 @@
+"""
+ESP Firmware Build Service
+==========================
+
+Server-side firmware compiler for the ESP Web Tools flashing UI.
+
+Personas applied (see awesome-claude-code-subagents/categories/):
+  - backend-developer  (01-core-development) -> backend-architect role:
+      explicit layering, typed request models, standardised error envelopes,
+      OpenAPI docs, health endpoint, operational logging.
+  - security-auditor   (04-quality-security) -> security-auditor role:
+      trust-boundary enforcement, allow-list validation, injection defence
+      (C++ preprocessor + shell), path-traversal defence, resource limits,
+      fail-closed behaviour, no secret leakage in errors.
+
+THREAT MODEL
+------------
+Every value that reaches the compiler is attacker-controlled. Three sinks:
+
+  1. platformio.ini   -> interpolated into INI, parsed by PlatformIO, which
+                         executes build scripts. Never take platform/board from
+                         the client; resolve them from features_catalog.json.
+  2. src/user_config.h-> interpolated into C++ preprocessor. A crafted value
+                         can close a string literal and inject directives
+                         (`#include`), or define macros that break the build.
+                         Mitigation: values are *never* free-form; each config
+                         field is validated against a typed rule and re-emitted
+                         from a canonical, escaped form.
+  3. subprocess       -> `pio` is invoked with a fixed argv list and
+                         shell=False, so no shell metacharacter is ever
+                         interpreted. CWD is the temp project dir.
+
+Defence in depth: even if validation were bypassed, the generated header is
+escaped, job ids are UUID-derived and never client-supplied, and all file
+paths are built from validated components.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import logging
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import uuid
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+# --------------------------------------------------------------------------- #
+# Configuration
+# --------------------------------------------------------------------------- #
+
+BACKEND_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = BACKEND_DIR.parent
+BASE_CORE = PROJECT_ROOT / "firmware_core"
+CATALOG_PATH = PROJECT_ROOT / "features_catalog.json"
+OUTPUT_DIR = BACKEND_DIR / "compiled_bins"
+
+OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+# Only the SPA is allowed to talk to this service. Never "*".
+ALLOWED_ORIGINS = ["http://localhost:3000"]
+
+# Hard limits: this endpoint runs a real compiler, so bound the work.
+BUILD_TIMEOUT_SECONDS = int(os.environ.get("PIO_BUILD_TIMEOUT", "900"))
+MAX_FEATURES = 8
+MAX_CONFIG_FIELDS = 16
+MAX_PIO_OUTPUT_CHARS = 4000
+
+# Partitions layout that raises the app partition to ~3MB. Required when the
+# linked image cannot fit in the default 1.2MB app slot.
+HUGE_APP_PARTITIONS = "huge_app.csv"
+
+logger = logging.getLogger("firmware.compiler")
+
+app = FastAPI(
+    title="ESP Firmware Build Service",
+    version="1.0.0",
+    description="Validated, sandboxed firmware compilation for ESP Web Tools.",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=False,
+
+
+# --------------------------------------------------------------------------- #
+# Catalog
+# --------------------------------------------------------------------------- #
+
+class CatalogError(RuntimeError):
+    """Raised when features_catalog.json is missing or malformed."""
+
+
+def load_catalog() -> Dict[str, Any]:
+    """Load and structurally validate the feature catalog.
+
+    Fails closed: a malformed catalog must never degrade into permissive
+    behaviour, because the catalog is the allow-list for the whole service.
+    """
+    try:
+        with CATALOG_PATH.open("r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except FileNotFoundError as exc:
+        raise CatalogError(f"catalog not found at {CATALOG_PATH}") from exc
+    except json.JSONDecodeError as exc:
+        raise CatalogError(f"catalog is not valid JSON: {exc}") from exc
+
+    if not isinstance(data, dict):
+        raise CatalogError("catalog root must be an object")
+
+    boards = data.get("boards")
+    features = data.get("features")
+    if not isinstance(boards, dict) or not boards:
+        raise CatalogError("catalog.boards must be a non-empty object")
+    if not isinstance(features, list) or not features:
+        raise CatalogError("catalog.features must be a non-empty list")
+
+    feature_ids = set()
+    for feat in features:
+        if not isinstance(feat, dict):
+            raise CatalogError("each feature must be an object")
+        for required in ("id", "flag", "config_fields"):
+            if required not in feat:
+                raise CatalogError(f"feature missing '{required}': {feat!r}")
+        feature_ids.add(feat["id"])
+
+    # `requires` must point at features that actually exist.
+    for feat in features:
+        for dep in feat.get("requires", []) or []:
+            if dep not in feature_ids:
+                raise CatalogError(
+                    f"feature '{feat['id']}' requires unknown feature '{dep}'"
+                )
+
+    for board_id, board in boards.items():
+        if not isinstance(board, dict):
+            raise CatalogError(f"board '{board_id}' must be an object")
+        for required in ("platform", "board_id", "framework", "chip_family"):
+            if required not in board:
+                raise CatalogError(f"board '{board_id}' missing '{required}'")
+        # Platform/board identifiers end up in platformio.ini -> constrain.
+        for key in ("platform", "board_id", "framework"):
+            if not re.fullmatch(r"[A-Za-z0-9_.\-]{1,64}", str(board[key])):
+                raise CatalogError(
+                    f"board '{board_id}' has unsafe {key}: {board[key]!r}"
+                )
+        for gpio_key in ("safe_gpio", "input_only_gpio", "blocked_strapping_gpio"):
+            pins = board.get(gpio_key, [])
+            if not isinstance(pins, list) or not all(
+                isinstance(p, int) and not isinstance(p, bool) for p in pins
+            ):
+                raise CatalogError(f"board '{board_id}' has invalid {gpio_key}")
+
+    return data
+
+
+try:
+    CATALOG = load_catalog()
+    logger.info(
+        "catalog loaded: %d boards, %d features",
+        len(CATALOG["boards"]),
+        len(CATALOG["features"]),
+    )
+except CatalogError as exc:  # pragma: no cover - startup guard
+    # Do not start with a broken allow-list.
+    raise RuntimeError(f"firmware catalog unusable: {exc}") from exc
+
+BOARDS: Dict[str, Any] = CATALOG["boards"]
+FEATURES_BY_ID: Dict[str, Any] = {f["id"]: f for f in CATALOG["features"]}
+
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
+
+
+
+# --------------------------------------------------------------------------- #
+# Input sanitisation primitives
+# --------------------------------------------------------------------------- #
+#
+# Every rule below is an ALLOW-LIST with a full-string match. Anything that
+# does not match exactly is rejected rather than "cleaned", which removes the
+# classic sanitise-then-reinterpret bypass.
+
+# C identifier: what a #define name is allowed to be.
+_RE_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
+
+# MAC address, canonical lowercase colon form: aa:bb:cc:dd:ee:ff
+_RE_MAC = re.compile(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}")
+
+# IPv4 octets are range-checked after the regex match.
+_RE_IPV4 = re.compile(r"\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}")
+
+# Hostname / DNS label (also accepts a bare IPv4 via a separate branch).
+_RE_HOSTNAME = re.compile(
+    r"(?=.{1,253}\Z)"
+    r"[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)*"
+)
+
+# MQTT topic filter: levels of [A-Za-z0-9_-], optional + / # wildcards.
+_RE_MQTT_TOPIC = re.compile(r"[A-Za-z0-9_+#/\-]{1,128}")
+
+# Wi-Fi SSID: printable, no control chars, no quotes/backslashes/newlines.
+_RE_SSID = re.compile(r"[\x20-\x21\x23-\x5B\x5D-\x7E]{1,32}")
+
+# Wi-Fi password: WPA2 passphrase is 8..63 printable ASCII.
+_RE_WIFI_PASS = re.compile(r"[\x20-\x21\x23-\x5B\x5D-\x7E]{8,63}")
+
+
+def _require_str(value: Any, field: str) -> str:
+    """Reject non-strings early; never coerce via str() (defeats type checks)."""
+    if not isinstance(value, str):
+        raise ValueError(f"{field}: expected a string")
+    return value
+
+
+def validate_ipv4(value: str) -> str:
+    """Validate a dotted-quad IPv4 address, canonicalising to str form."""
+    if not _RE_IPV4.fullmatch(value):
+        raise ValueError("not an IPv4 address")
+    octets = value.split(".")
+    if any(int(o) > 255 for o in octets):
+        raise ValueError("IPv4 octet out of range")
+    return ".".join(str(int(o)) for o in octets)
+
+
+def validate_host_or_ip(value: str) -> str:
+    """Accept an IPv4 address or a DNS hostname; reject everything else.
+
+    Deliberately does NOT accept scheme/port/path, so values cannot smuggle
+    `://`, `;`, spaces or shell metacharacters into generated code.
+    """
+    if _RE_IPV4.fullmatch(value):
+        return validate_ipv4(value)
+    if not _RE_HOSTNAME.fullmatch(value):
+        raise ValueError("not a valid hostname or IPv4 address")
+    # Reject all-numeric TLD lookalikes that are not valid IPv4.
+    if value.replace(".", "").isdigit():
+        raise ValueError("numeric host is not a valid IPv4 address")
+    return value.lower()
+
+
+def validate_mac(value: str) -> str:
+    """Canonicalise aa:bb:cc:dd:ee:ff; rejects multicast/broadcast."""
+    v = value.strip().lower().replace("-", ":")
+    if not _RE_MAC.fullmatch(v):
+        raise ValueError("not a MAC address (expected aa:bb:cc:dd:ee:ff)")
+    first = int(v[0:2], 16)
+    if first & 0x01:
+        raise ValueError("multicast/broadcast MAC addresses are not allowed")
+    return v
+
+
+def validate_gpio(value: Any, board: Dict[str, Any], field: str) -> int:
+    """Validate a GPIO pin number against the board's pin capability map."""
+    # bool is a subclass of int in Python -> reject explicitly.
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{field}: GPIO pin must be an integer")
+    pin = value
+
+    blocked = set(board.get("blocked_strapping_gpio", []))
+    if pin in blocked:
+        raise ValueError(
+            f"{field}: GPIO{pin} is a strapping pin and is blocked on this board"
+        )
+
+    safe = set(board.get("safe_gpio", []))
+    input_only = set(board.get("input_only_gpio", []))
+    if pin not in safe and pin not in input_only:
+        raise ValueError(f"{field}: GPIO{pin} is not available on this board")
+    return pin
+
+
+def cpp_escape(value: str) -> str:
+    """Escape a string for a C++ narrow string literal.
+
+    Defence in depth: validation already guarantees an allow-listed charset,
+    but escaping here means a future rule that admits a new character cannot
+    turn into code execution inside the generated header.
+    """
+    out = []
+    for ch in value:
+        if ch in ('"', "\\"):
+            out.append("\\" + ch)
+        elif ch == "\n":
+
+
+# --------------------------------------------------------------------------- #
+# Request model
+# --------------------------------------------------------------------------- #
+#
+# Field-level validation is intentionally strict: the model rejects unknown
+# keys (`extra="forbid"`), unknown features, unknown boards and any config key
+# that the catalog does not declare for an enabled feature.
+
+# Per config-field validation rules. A field absent from this table cannot be
+# supplied at all -- the catalog is the allow-list, this is the type system.
+_CONFIG_RULES = {
+    "wifi_ssid": ("WIFI_SSID", lambda v, b: _match(_RE_SSID, v, "wifi_ssid", cpp_escape)),
+    "wifi_pass": ("WIFI_PASS", lambda v, b: _match(_RE_WIFI_PASS, v, "wifi_pass", cpp_escape)),
+    "mqtt_broker": ("MQTT_BROKER", lambda v, b: cpp_escape(validate_host_or_ip(_require_str(v, "mqtt_broker")))),
+    "mqtt_topic": ("MQTT_TOPIC", lambda v, b: _match(_RE_MQTT_TOPIC, v, "mqtt_topic", cpp_escape)),
+    "dht_pin": ("DHT_PIN", lambda v, b: str(validate_gpio(v, b, "dht_pin"))),
+    "relay_pin": ("RELAY_PIN", lambda v, b: str(validate_gpio(v, b, "relay_pin"))),
+}
+
+
+def _match(pattern: "re.Pattern[str]", value: Any, field: str, render) -> str:
+    """Full-match `value` against `pattern`, then render it for C++."""
+    v = _require_str(value, field)
+    if not pattern.fullmatch(v):
+        raise ValueError(f"{field}: contains characters outside the allowed set")
+    return render(v)
+
+
+class BuildRequest(BaseModel):
+    """Validated build request.
+
+    Note what is NOT here: `platform` and `framework`. The client may only
+    name a board that exists in the catalog; the platform and framework are
+    resolved server-side. Taking them from the client would let an attacker
+    point PlatformIO at an arbitrary platform package.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    board_id: str = Field(..., min_length=1, max_length=64)
+    features: List[str] = Field(default_factory=list)
+    config: Dict[str, Any] = Field(default_factory=dict)
+
+    # Populated during validation, not part of the wire format.
+    resolved_features: List[str] = Field(default_factory=list, exclude=True)
+    resolved_config: Dict[str, str] = Field(default_factory=dict, exclude=True)
+
+    @field_validator("board_id")
+    @classmethod
+    def _check_board(cls, v: str) -> str:
+        if v not in BOARDS:
+            # Do not echo the raw value back into logs; it is untrusted.
+            raise ValueError(
+                f"unknown board_id; supported: {sorted(BOARDS)}"
+            )
+        return v
+
+    @field_validator("features")
+    @classmethod
+    def _check_features(cls, v: List[str]) -> List[str]:
+        if len(v) > MAX_FEATURES:
+            raise ValueError(f"at most {MAX_FEATURES} features may be enabled")
+        seen: List[str] = []
+        for fid in v:
+            if not isinstance(fid, str):
+                raise ValueError("feature ids must be strings")
+            if fid not in FEATURES_BY_ID:
+                raise ValueError(f"unknown feature; supported: {sorted(FEATURES_BY_ID)}")
+            if fid not in seen:
+                seen.append(fid)
+        return seen
+
+    @model_validator(mode="after")
+    def _resolve(self) -> "BuildRequest":
+        board = BOARDS[self.board_id]
+
+        # 1. Pull in transitive dependencies declared by the catalog.
+        resolved = list(self.features)
+        changed = True
+        while changed:
+            changed = False
+            for fid in list(resolved):
+                for dep in FEATURES_BY_ID[fid].get("requires", []) or []:
+                    if dep not in resolved:
+                        resolved.append(dep)
+                        changed = True
+
+        # 2. Determine which config keys are legal for the enabled features.
+        allowed_keys: Dict[str, str] = {}   # key -> macro name
+        for fid in resolved:
+            for key in FEATURES_BY_ID[fid].get("config_fields", []) or []:
+                if key not in _CONFIG_RULES:
+                    raise ValueError(
+                        f"catalog declares unsupported config field '{key}'"
+                    )
+                allowed_keys[key] = _CONFIG_RULES[key][0]
+
+        # 3. Reject config keys that no enabled feature asked for.
+        unknown = sorted(set(self.config) - set(allowed_keys))
+        if unknown:
+            raise ValueError(
+                f"config keys not valid for the selected features: {unknown}"
+            )
+        if len(self.config) > MAX_CONFIG_FIELDS:
+            raise ValueError(f"at most {MAX_CONFIG_FIELDS} config fields allowed")
+
+        # 4. Validate every supplied value and render it for C++.
+        rendered: Dict[str, str] = {}
+        for key, raw in self.config.items():
+            macro, rule = _CONFIG_RULES[key]
+            try:
+                rendered[macro] = rule(raw, board)
+            except ValueError as exc:
+                raise ValueError(f"config.{key}: {exc}") from exc
+
+        # 5. DHT on an input-only pin would compile but never work.
+        if "dht_pin" in self.config:
+            pin = self.config["dht_pin"]
+            if pin in set(board.get("input_only_gpio", [])):
+                raise ValueError(
+
+
+# --------------------------------------------------------------------------- #
+# Code generation
+# --------------------------------------------------------------------------- #
+
+def render_platformio_ini(board: Dict[str, Any], features: List[str],
+                          huge_app: bool) -> str:
+    """Render platformio.ini from catalog values only.
+
+    Every interpolated token here originates from features_catalog.json (which
+    load_catalog() has already constrained to `[A-Za-z0-9_.-]`), never from the
+    request body.
+    """
+    env_name = board["board_id"]
+    if not re.fullmatch(r"[A-Za-z0-9_\-]{1,64}", env_name):
+        raise RuntimeError(f"catalog board_id is unsafe: {env_name!r}")
+
+    # Collect lib_deps in catalog order, de-duplicated.
+    lib_deps: List[str] = []
+    for fid in features:
+        for dep in FEATURES_BY_ID[fid].get("lib_deps", []) or []:
+            # Guard the registry spec: owner/Name@constraint
+            if not re.fullmatch(r"[A-Za-z0-9_.\-]+/[A-Za-z0-9_.\- ]+@[A-Za-z0-9_.^<>=*\-]+", dep):
+                raise RuntimeError(f"catalog lib_dep is unsafe: {dep!r}")
+            if dep not in lib_deps:
+                lib_deps.append(dep)
+
+    flags = " ".join(f"-D {FEATURES_BY_ID[f]['flag']}" for f in features)
+
+    lines = [
+        "; Generated by backend/compiler.py -- do not edit",
+        "[env:%s]" % env_name,
+        "platform = %s" % board["platform"],
+        "board = %s" % board["board_id"],
+        "framework = %s" % board["framework"],
+        "monitor_speed = 115200",
+    ]
+    if flags:
+        lines.append("build_flags = %s" % flags)
+    if huge_app:
+        lines.append("board_build.partitions = %s" % HUGE_APP_PARTITIONS)
+    if lib_deps:
+        lines.append("lib_deps =")
+        lines.extend("    %s" % dep for dep in lib_deps)
+    return "\n".join(lines) + "\n"
+
+
+def render_user_config(req: "BuildRequest") -> str:
+    """Render src/user_config.h.
+
+    Values in `resolved_config` are already canonicalised and C++-escaped by
+    the validators, so this function performs no raw interpolation of user
+    input -- it only assembles validated `#define` lines.
+    """
+    out = [
+        "// Generated by backend/compiler.py -- do not edit\n",
+        "#pragma once\n",
+        "\n",
+    ]
+    for macro, rendered in req.resolved_config.items():
+        out.append(cpp_define(macro, rendered))
+    return "".join(out)
+
+
+def is_size_overflow(pio_output: str) -> bool:
+    """Detect the linker's 'app partition too small' failure.
+
+    PlatformIO/ESP-IDF reports this when the image does not fit the app
+    partition; the fix is the `huge_app.csv` layout, which grows the app slot.
+    """
+    haystack = (pio_output or "").lower()
+    needles = (
+        "region `iram0_0_seg' overflowed",
+        "text section exceeds available space in board",
+        "does not fit in the",
+        "app partition is too small",
+        "sketch too big",
+        "region `drom0_0_seg' overflowed",
+        "overflowed by",
+    )
+    return any(n in haystack for n in needles)
+
+
+
+# --------------------------------------------------------------------------- #
+# Build pipeline
+# --------------------------------------------------------------------------- #
+
+class BuildFailure(Exception):
+    """Compiler failed for a reason we can attribute to the request."""
+
+    def __init__(self, message: str, log: str = "", status: int = 400):
+        super().__init__(message)
+        self.message = message
+        self.log = log
+        self.status = status
+
+
+def _run_pio(project_dir: Path) -> subprocess.CompletedProcess:
+    """Invoke PlatformIO with a fixed argv and no shell.
+
+    `shell=False` plus a literal argument list means no request-derived string
+    is ever handed to a shell parser, so shell metacharacters are inert.
+    """
+    try:
+        return subprocess.run(
+            ["pio", "run"],                 # fixed argv, never interpolated
+            cwd=str(project_dir),
+            capture_output=True,
+            text=True,
+            timeout=BUILD_TIMEOUT_SECONDS,
+            shell=False,                    # explicit: never use a shell
+            env={**os.environ, "PLATFORMIO_SETTING_ENABLE_TELEMETRY": "No"},
+        )
+    except FileNotFoundError as exc:
+        raise BuildFailure(
+            "PlatformIO CLI ('pio') not found on PATH", status=500
+        ) from exc
+    except subprocess.TimeoutExpired as exc:
+        raise BuildFailure(
+            f"build exceeded the {BUILD_TIMEOUT_SECONDS}s timeout", status=504
+        ) from exc
+
+
+def compile_firmware(req: "BuildRequest") -> Path:
+    """Compile the requested configuration and return the .bin path.
+
+    The whole workspace lives inside tempfile.mkdtemp() and is removed in the
+    finally block, so a failed build never leaves a half-written project on
+    disk and never pollutes firmware_core/.
+    """
+    board = BOARDS[req.board_id]
+    env_name = board["board_id"]
+    temp_dir = Path(tempfile.mkdtemp(prefix="esp_build_"))
+    job_id = uuid.uuid4().hex
+    try:
+        project_dir = temp_dir / "proj"
+        shutil.copytree(BASE_CORE, project_dir)
+
+        # -- generate sources ------------------------------------------------
+        (project_dir / "platformio.ini").write_text(
+            render_platformio_ini(board, req.resolved_features, huge_app=False),
+            encoding="utf-8",
+        )
+        (project_dir / "src" / "user_config.h").write_text(
+            render_user_config(req), encoding="utf-8"
+        )
+
+        # -- first attempt ---------------------------------------------------
+        result = _run_pio(project_dir)
+        combined = (result.stdout or "") + "\n" + (result.stderr or "")
+
+        # -- retry once with the large app partition on size overflow --------
+        huge_app = False
+        if result.returncode != 0 and is_size_overflow(combined):
+            logger.info("size overflow detected; retrying with %s", HUGE_APP_PARTITIONS)
+            huge_app = True
+            (project_dir / "platformio.ini").write_text(
+                render_platformio_ini(board, req.resolved_features, huge_app=True),
+                encoding="utf-8",
+            )
+            result = _run_pio(project_dir)
+            combined = (result.stdout or "") + "\n" + (result.stderr or "")
+
+        if result.returncode != 0:
+            raise BuildFailure(
+                "firmware compilation failed",
+                log=combined[-MAX_PIO_OUTPUT_CHARS:],
+                status=400,
+            )
+
+        # -- collect artifact ------------------------------------------------
+        bin_src = project_dir / ".pio" / "build" / env_name / "firmware.bin"
+        if not bin_src.is_file():
+            raise BuildFailure("compiler produced no firmware.bin", status=500)
+
+        bin_dst = OUTPUT_DIR / f"{job_id}.bin"
+        shutil.copy2(bin_src, bin_dst)
+
+        # Persist a small sidecar so the manifest can be served without a DB.
+        manifest_meta = {
+            "job_id": job_id,
+            "board_id": req.board_id,
+            "chip_family": board["chip_family"],
+            "features": req.resolved_features,
+            "huge_app": huge_app,
+            "size_bytes": bin_dst.stat().st_size,
+
+
+# --------------------------------------------------------------------------- #
+# esp-web-tools manifest
+# --------------------------------------------------------------------------- #
+#
+# The ESP32 bootloader lives at 0x1000 and the partition table at 0x8000, so the
+# application image (firmware.bin) is flashed at 0x10000. On the ESP8266 there
+# is no such offset: the single image is flashed at 0x0.
+FLASH_OFFSETS = {
+    "ESP32": 0x10000,
+    "ESP8266": 0x0,
+}
+
+# Valid job id shape. Anything else is rejected before touching the filesystem,
+# which is what stops `../` traversal.
+_RE_JOB_ID = re.compile(r"[0-9a-f]{32}")
+
+
+def _artifact_paths(job_id: str) -> "tuple[Path, Path]":
+    """Resolve (bin, meta) for a job id, rejecting anything non-canonical."""
+    if not _RE_JOB_ID.fullmatch(job_id):
+        raise HTTPException(status_code=400, detail="invalid job id")
+    bin_path = OUTPUT_DIR / f"{job_id}.bin"
+    meta_path = OUTPUT_DIR / f"{job_id}.json"
+    # Belt and braces: confirm the resolved path is still inside OUTPUT_DIR.
+    for p in (bin_path, meta_path):
+        if OUTPUT_DIR.resolve() not in p.resolve().parents:
+            raise HTTPException(status_code=400, detail="invalid job id")
+    return bin_path, meta_path
+
+
+@app.get("/api/health")
+def health() -> Dict[str, Any]:
+    """Liveness probe plus catalog state."""
+    return {
+        "status": "ok",
+        "boards": sorted(BOARDS),
+        "features": sorted(FEATURES_BY_ID),
+        "pio_available": shutil.which("pio") is not None,
+    }
+
+
+@app.post("/api/build")
+def build(req: BuildRequest) -> Dict[str, Any]:
+    """Validate, compile and persist a firmware image."""
+    try:
+        bin_path = compile_firmware(req)
+    except BuildFailure as exc:
+        logger.warning("build failed for board=%s: %s", req.board_id, exc.message)
+        detail: Dict[str, Any] = {"error": exc.message}
+        if exc.log:
+            detail["log"] = exc.log
+        raise HTTPException(status_code=exc.status, detail=detail) from exc
+
+    job_id = bin_path.stem
+    logger.info("build ok job=%s board=%s bytes=%d", job_id, req.board_id,
+                bin_path.stat().st_size)
+    return {
+        "job_id": job_id,
+        "board_id": req.board_id,
+        "chip_family": BOARDS[req.board_id]["chip_family"],
+        "features": req.resolved_features,
+        "size_bytes": bin_path.stat().st_size,
+        "bin_url": f"/api/bin/{job_id}.bin",
+        "manifest_url": f"/api/manifest/{job_id}.json",
+    }
+
+
+@app.get("/api/bin/{job_id}.bin")
+def get_binary(job_id: str) -> FileResponse:
+    """Serve a compiled image."""
+    bin_path, _ = _artifact_paths(job_id)
+    if not bin_path.is_file():
+        raise HTTPException(status_code=404, detail="firmware not found")
+    return FileResponse(
+        path=bin_path,
+        media_type="application/octet-stream",
+        filename=f"{job_id}.bin",
+    )
+
+
+@app.get("/api/manifest/{job_id}.json")
+def get_manifest(job_id: str, request: Request) -> JSONResponse:
+    """Serve an esp-web-tools manifest for the job.
+
+    Shape required by esp-web-tools:
+      { "name", "version", "new_install_prompt_erase",
+        "builds": [ { "chipFamily": "ESP32",
+                      "parts": [ { "path": "...", "offset": 65536 } ] } ] }
+    """
+    bin_path, meta_path = _artifact_paths(job_id)
+    if not bin_path.is_file() or not meta_path.is_file():
+        raise HTTPException(status_code=404, detail="firmware not found")
+
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=500, detail="corrupt job metadata") from exc
+
+    chip_family = meta.get("chip_family")
+    if chip_family not in FLASH_OFFSETS:
+        raise HTTPException(status_code=500, detail="unsupported chip family")
+
+    base = str(request.base_url).rstrip("/")
+    manifest = {
+        "name": f"ESP Firmware ({meta.get('board_id')})",
+        "version": job_id[:12],
+        "new_install_prompt_erase": True,
+        "builds": [
+            {
+                "chipFamily": chip_family,
+                "parts": [
+                    {
+                        "path": f"{base}/api/bin/{job_id}.bin",
+                        "offset": FLASH_OFFSETS[chip_family],
+                    }
+                ],
+            }
+        ],
+    }
+    return JSONResponse(
+        content=manifest,
+        headers={"Cache-Control": "no-store"},
+    )
+
+        }
+        (OUTPUT_DIR / f"{job_id}.json").write_text(
+            json.dumps(manifest_meta), encoding="utf-8"
+        )
+        return bin_dst
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+                    f"config.dht_pin: GPIO{pin} is input-only and cannot drive DHT22"
+                )
+
+        object.__setattr__(self, "resolved_features", resolved)
+        object.__setattr__(self, "resolved_config", rendered)
+        return self
+
+            out.append("\\n")
+        elif ch == "\r":
+            out.append("\\r")
+        elif ch == "\t":
+            out.append("\\t")
+        elif 0x20 <= ord(ch) <= 0x7E:
+            out.append(ch)
+        else:
+            out.append("\\x%02x" % ord(ch))
+    return '"' + "".join(out) + '"'
+
+
+def cpp_define(name: str, value: str) -> str:
+    """Render a single `#define NAME VALUE` line, asserting NAME is an ident."""
+    if not _RE_IDENT.fullmatch(name):
+        raise ValueError(f"unsafe macro name: {name!r}")
+    return f"#define {name} {value}\n"
