@@ -12,7 +12,7 @@ import { StageRail } from "@/components/StageRail";
 import { Led, SilkLabel } from "@/components/ui";
 import { detectPinConflicts } from "@/lib/conflicts";
 import { buildPayload } from "@/lib/payload";
-import { ALL_PIN_KEYS, enableFeature, reconcilePins } from "@/lib/pins";
+import { ALL_PIN_KEYS, assignPins, enableFeature } from "@/lib/pins";
 import { resolvePartition } from "@/lib/pipeline";
 import { useAiSettings } from "@/lib/useAiSettings";
 import { usePipeline } from "@/lib/usePipeline";
@@ -35,9 +35,10 @@ export function Launcher({ catalog }: { catalog: Catalog }) {
 
   const board = catalog.boards[boardId] ?? null;
 
-  // Pins are derived, so they can never hold a stale/duplicate/blocked value.
+  // Pins are derived: unset keys get defaults, but explicit user choices are
+  // preserved so a collision is shown as a live alert instead of being hidden.
   const resolvedPins = useMemo(
-    () => (board ? reconcilePins(catalog, board, enabled, pins) : {}),
+    () => (board ? assignPins(catalog, board, enabled, pins) : {}),
     [catalog, board, enabled, pins],
   );
 
