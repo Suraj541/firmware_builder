@@ -164,6 +164,24 @@ void setup() {
     mqtt_mod::begin();
   #endif
   #ifdef FEATURE_HTTP_WEBHOOK
+    http_webhook_mod::begin();
+  #endif
+  #ifdef FEATURE_WEBSOCKET
+    websocket_mod::begin();
+  #endif
+  #ifdef FEATURE_OTA
+    ota_mod::begin();
+  #endif
+
+  // 6. Arm wake sources last: the timer should not start counting while the
+  //    rest of setup is still running.
+  #ifdef FEATURE_DEEP_SLEEP
+    deep_sleep_mod::begin();
+  #endif
+
+  Serial.println(F("=== setup complete ==="));
+}
+
 
 // Builds one JSON telemetry line from whatever sensors are enabled and pushes
 // it over every enabled transport. Kept in one place so adding a transport
@@ -209,6 +227,7 @@ static void publish_telemetry() {
     websocket_mod::send(payload);
   #endif
 }
+
 
 void loop() {
   #ifdef FEATURE_WIFI
@@ -290,22 +309,4 @@ void loop() {
   #endif
 
   delay(2);  // yield to the Wi-Fi/BLE/OTA stacks
-}
-
-    http_webhook_mod::begin();
-  #endif
-  #ifdef FEATURE_WEBSOCKET
-    websocket_mod::begin();
-  #endif
-  #ifdef FEATURE_OTA
-    ota_mod::begin();
-  #endif
-
-  // 6. Arm wake sources last: the timer should not start counting while the
-  //    rest of setup is still running.
-  #ifdef FEATURE_DEEP_SLEEP
-    deep_sleep_mod::begin();
-  #endif
-
-  Serial.println(F("=== setup complete ==="));
 }
