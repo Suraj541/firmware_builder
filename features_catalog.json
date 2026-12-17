@@ -475,6 +475,357 @@
         "scl": 5
       },
       "buildable": true
+    },
+    "m5stack-stickc-plus2": {
+      "name": "M5Stack M5StickC Plus2 (ESP32-PICO-V3-02)",
+      "platform": "espressif32",
+      "board_id": "m5stack-stickc-plus2",
+      "framework": "arduino",
+      "chip_family": "ESP32",
+      "flash_size_mb": 8,
+      "safe_gpio": [
+        19,
+        25,
+        26,
+        32,
+        33
+      ],
+      "input_only_gpio": [
+        34,
+        35,
+        36,
+        37,
+        39
+      ],
+      "blocked_strapping_gpio": [
+        0,
+        2,
+        12,
+        15
+      ],
+      "flash_reserved_gpio": [
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "default_i2c": {
+        "sda": 32,
+        "scl": 33
+      },
+      "built_in_pins": {
+        "tft": {
+          "sck": 13,
+          "mosi": 15,
+          "dc": 14,
+          "cs": 5,
+          "rst": 12,
+          "bl": 27
+        },
+        "ir_tx": 19,
+        "buttons": {
+          "btn_a": 37,
+          "btn_b": 39
+        },
+        "grove_i2c": {
+          "sda": 32,
+          "scl": 33
+        },
+        "buzzer": 2,
+        "power_hold": 4,
+        "bat_adc": 38
+      },
+      "buildable": true
+    },
+    "m5stack-cardputer": {
+      "name": "M5Stack Cardputer (StampS3 ESP32-S3)",
+      "platform": "espressif32",
+      "board_id": "m5stack-cardputer",
+      "framework": "arduino",
+      "chip_family": "ESP32-S3",
+      "flash_size_mb": 4,
+      "cdc_on_boot": true,
+      "safe_gpio": [
+        1,
+        2,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        21,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44
+      ],
+      "input_only_gpio": [],
+      "blocked_strapping_gpio": [
+        0,
+        3,
+        45,
+        46
+      ],
+      "flash_reserved_gpio": [
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32
+      ],
+      "default_i2c": {
+        "sda": 2,
+        "scl": 1
+      },
+      "built_in_pins": {
+        "tft": {
+          "sck": 36,
+          "mosi": 35,
+          "dc": 34,
+          "cs": 37,
+          "rst": 33,
+          "bl": 38
+        },
+        "ir_tx": 44,
+        "buttons": {
+          "btn_a": 0
+        },
+        "grove_i2c": {
+          "sda": 2,
+          "scl": 1
+        },
+        "neopixel": 21,
+        "sd_spi": {
+          "sck": 40,
+          "miso": 39,
+          "mosi": 14,
+          "cs": 12
+        }
+      },
+      "buildable": true
+    },
+    "m5stack-core2": {
+      "name": "M5Stack Core2 (ESP32 + Touch + AXP PMIC)",
+      "platform": "espressif32",
+      "board_id": "m5stack-core2",
+      "framework": "arduino",
+      "chip_family": "ESP32",
+      "flash_size_mb": 16,
+      "safe_gpio": [
+        4,
+        13,
+        14,
+        18,
+        19,
+        23,
+        25,
+        26,
+        27,
+        32,
+        33
+      ],
+      "input_only_gpio": [
+        34,
+        35,
+        36,
+        39
+      ],
+      "blocked_strapping_gpio": [
+        0,
+        2,
+        12,
+        15
+      ],
+      "flash_reserved_gpio": [
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "default_i2c": {
+        "sda": 32,
+        "scl": 33
+      },
+      "built_in_pins": {
+        "tft": {
+          "sck": 18,
+          "mosi": 23,
+          "miso": 38,
+          "dc": 15,
+          "cs": 5,
+          "rst": -1
+        },
+        "buttons": {
+          "touch_a": -1,
+          "touch_b": -1,
+          "touch_c": -1
+        },
+        "grove_i2c": {
+          "sda": 32,
+          "scl": 33
+        },
+        "internal_i2c": {
+          "sda": 21,
+          "scl": 22
+        },
+        "sd_spi": {
+          "sck": 18,
+          "miso": 38,
+          "mosi": 23,
+          "cs": 4
+        }
+      },
+      "buildable": true
+    },
+    "lilygo-t-display-s3": {
+      "name": "LilyGO T-Display-S3 (ESP32-S3)",
+      "platform": "espressif32",
+      "board_id": "lilygo-t-display-s3",
+      "framework": "arduino",
+      "chip_family": "ESP32-S3",
+      "flash_size_mb": 16,
+      "cdc_on_boot": true,
+      "safe_gpio": [
+        1,
+        2,
+        10,
+        11,
+        12,
+        13,
+        14,
+        16,
+        17,
+        18,
+        21,
+        43,
+        44
+      ],
+      "input_only_gpio": [],
+      "blocked_strapping_gpio": [
+        0,
+        3,
+        45,
+        46
+      ],
+      "flash_reserved_gpio": [
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32
+      ],
+      "default_i2c": {
+        "sda": 18,
+        "scl": 17
+      },
+      "built_in_pins": {
+        "tft": {
+          "interface": "8bit_parallel",
+          "bl": 38,
+          "cs": 6,
+          "dc": 7,
+          "rst": 5,
+          "wr": 8,
+          "rd": 9,
+          "power_on": 15,
+          "data": [
+            39,
+            40,
+            41,
+            42,
+            45,
+            46,
+            47,
+            48
+          ]
+        },
+        "buttons": {
+          "btn_1": 0,
+          "btn_2": 14
+        },
+        "grove_i2c": {
+          "sda": 18,
+          "scl": 17
+        },
+        "bat_adc": 4
+      },
+      "buildable": true
+    },
+    "seeed_xiao_esp32s3": {
+      "name": "Seeed Studio XIAO ESP32S3",
+      "platform": "espressif32",
+      "board_id": "seeed_xiao_esp32s3",
+      "framework": "arduino",
+      "chip_family": "ESP32-S3",
+      "flash_size_mb": 8,
+      "cdc_on_boot": true,
+      "safe_gpio": [
+        1,
+        2,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        21,
+        43,
+        44
+      ],
+      "input_only_gpio": [],
+      "blocked_strapping_gpio": [
+        0,
+        3,
+        45,
+        46
+      ],
+      "flash_reserved_gpio": [
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32
+      ],
+      "default_i2c": {
+        "sda": 5,
+        "scl": 6
+      },
+      "built_in_pins": {
+        "buttons": {
+          "boot": 0
+        },
+        "led": 21,
+        "grove_i2c": {
+          "sda": 5,
+          "scl": 6
+        },
+        "spi": {
+          "sck": 7,
+          "miso": 8,
+          "mosi": 9,
+          "ss": 44
+        }
+      },
+      "buildable": true
     }
   },
   "partition_rules": {
@@ -878,6 +1229,125 @@
       "pin_type": "spi",
       "description": "Appends CSV telemetry rows to an SD card on an interval.",
       "notes": "Uses the SD library bundled with both cores."
+    },
+    {
+      "id": "m5_unified",
+      "name": "M5Stack Unified Hardware",
+      "category": "Displays & UI",
+      "flag": "FEATURE_M5_UNIFIED",
+      "module": "modules/m5_hardware_mod.h",
+      "requires": [],
+      "lib_deps": [
+        "m5stack/M5Unified@^0.3.1"
+      ],
+      "config_fields": [],
+      "optional_config_fields": [
+        "m5_refresh_ms"
+      ],
+      "pin_type": null,
+      "description": "Auto-detects M5Stack displays, buttons, and battery voltage via M5Unified.",
+      "notes": "ESP32 family only. Automatically holds power and polls BtnA/B/C + PMIC/ADC voltage."
+    },
+    {
+      "id": "net_scanner",
+      "name": "Wi-Fi & BLE Diagnostic Scanner",
+      "category": "Connectivity",
+      "flag": "FEATURE_NET_SCANNER",
+      "module": "modules/wifi_ble_scanner_mod.h",
+      "requires": [],
+      "lib_deps": [],
+      "config_fields": [],
+      "optional_config_fields": [
+        "net_scan_interval_ms",
+        "net_scan_ble_ms"
+      ],
+      "pin_type": null,
+      "description": "Authorized non-blocking Wi-Fi AP RSSI/channel scanner and BLE advertisement/iBeacon monitor.",
+      "notes": "ESP32 only. Uses passive/diagnostic core WiFi + Arduino-ESP32 4.x BLE APIs."
+    },
+    {
+      "id": "ir_remote",
+      "name": "Universal IR Remote (TX/RX)",
+      "category": "Actuators",
+      "flag": "FEATURE_IR_REMOTE",
+      "module": "modules/ir_remote_mod.h",
+      "requires": [],
+      "lib_deps": [
+        "crankyoldgit/IRremoteESP8266@^2.9.0"
+      ],
+      "config_fields": [],
+      "optional_config_fields": [
+        "ir_tx_pin",
+        "ir_rx_pin"
+      ],
+      "pin_type": "digital_out",
+      "description": "Universal IR decoder and NEC/Sony infrared transmitter via IRremoteESP8266.",
+      "notes": "Automatically uses the board's built-in IR TX pin (e.g. GPIO19 on M5StickC Plus2, GPIO44 on Cardputer) when omitted."
+    },
+    {
+      "id": "espnow_mesh",
+      "name": "ESP-NOW Telemetry Mesh",
+      "category": "Connectivity",
+      "flag": "FEATURE_ESPNOW_MESH",
+      "module": "modules/espnow_lora_mod.h",
+      "requires": [],
+      "lib_deps": [],
+      "config_fields": [],
+      "optional_config_fields": [
+        "espnow_mesh_channel",
+        "espnow_mesh_peer_mac",
+        "espnow_mesh_interval_ms"
+      ],
+      "pin_type": null,
+      "description": "Peer-to-peer ESP-NOW telemetry broadcaster and receiver using shared DeviceState.",
+      "notes": "ESP32 only (Arduino-ESP32 4.x ESP32_NOW API)."
+    },
+    {
+      "id": "lora_radio",
+      "name": "LoRa Radio Transceiver (SX1262/SX1276)",
+      "category": "Connectivity",
+      "flag": "FEATURE_LORA_RADIO",
+      "module": "modules/espnow_lora_mod.h",
+      "requires": [],
+      "lib_deps": [
+        "jgromes/RadioLib@^8.0.0"
+      ],
+      "config_fields": [],
+      "optional_config_fields": [
+        "lora_chip",
+        "lora_freq_mhz",
+        "lora_cs_pin",
+        "lora_dio1_pin",
+        "lora_rst_pin",
+        "lora_busy_pin",
+        "lora_sck_pin",
+        "lora_miso_pin",
+        "lora_mosi_pin",
+        "lora_interval_ms"
+      ],
+      "pin_type": "spi",
+      "description": "Sub-GHz SX1262/SX1276 LoRa packet transceiver powered by RadioLib.",
+      "notes": "Supports custom SPI pins, BUSY/DIO1 wiring, and 433/868/915 MHz bands."
+    },
+    {
+      "id": "web_portal",
+      "name": "Web Dashboard & LittleFS Portal",
+      "category": "System",
+      "flag": "FEATURE_WEB_PORTAL",
+      "module": "modules/web_file_portal_mod.h",
+      "requires": [],
+      "lib_deps": [
+        "esp32async/ESPAsyncWebServer@^3.12.1"
+      ],
+      "config_fields": [],
+      "optional_config_fields": [
+        "web_portal_port",
+        "web_portal_ap_ssid",
+        "web_portal_ap_pass"
+      ],
+      "pin_type": null,
+      "description": "Built-in async web dashboard, captive Wi-Fi setup portal, and LittleFS file manager.",
+      "notes": "Falls back to softAP if no Wi-Fi STA is active; binds port 8080 automatically if Captive Portal also holds port 80."
     }
   ],
   "chip_families": {
@@ -1350,6 +1820,74 @@
       "id": "system",
       "name": "System",
       "description": "Lifecycle, update and storage services."
+    }
+  ],
+  "presets": [
+    {
+      "id": "m5stickc_ir_wifi_multitool",
+      "name": "M5StickC IR + Wi-Fi Multi-Tool",
+      "board_id": "m5stack-stickc-plus2",
+      "features": [
+        "m5_unified",
+        "ir_remote",
+        "wifi",
+        "net_scanner"
+      ],
+      "default_config": {
+        "ir_tx_pin": 19
+      },
+      "description": "Pocket M5StickC Plus2 multi-tool with LCD dashboard, built-in IR blaster (GPIO19), Wi-Fi STA, and passive Wi-Fi/BLE scanner."
+    },
+    {
+      "id": "smart_home_relay_web_portal_ota",
+      "name": "Smart Home Relay + Web Portal + OTA",
+      "board_id": "esp32dev",
+      "features": [
+        "relay",
+        "web_portal",
+        "ota",
+        "wifi"
+      ],
+      "default_config": {
+        "relay_pin": 4,
+        "ota_hostname": "esp-smart-relay"
+      },
+      "description": "Smart relay controller with built-in AsyncWebServer dashboard, LittleFS file manager, Wi-Fi setup portal, and dual-slot ArduinoOTA updates."
+    },
+    {
+      "id": "espnow_lora_mesh_sensor_node",
+      "name": "ESP-NOW / LoRa Mesh Sensor Node",
+      "board_id": "seeed_xiao_esp32s3",
+      "features": [
+        "espnow_mesh",
+        "lora_radio",
+        "bme280",
+        "neopixel"
+      ],
+      "default_config": {
+        "lora_chip": "sx1262",
+        "lora_freq_mhz": 915,
+        "lora_cs_pin": 44,
+        "lora_dio1_pin": 4,
+        "lora_rst_pin": 2,
+        "lora_busy_pin": 1,
+        "neopixel_pin": 21
+      },
+      "description": "Dual-radio telemetry node bridging local ESP-NOW mesh packets and long-range RadioLib LoRa (915 MHz) with BME280 sensing and NeoPixel status LED."
+    },
+    {
+      "id": "ble_wifi_diagnostic_scanner",
+      "name": "BLE + Wi-Fi Diagnostic Scanner",
+      "board_id": "esp32-s3-devkitc-1",
+      "features": [
+        "net_scanner",
+        "oled",
+        "neopixel"
+      ],
+      "default_config": {
+        "neopixel_pin": 4
+      },
+      "description": "Standalone authorized Wi-Fi AP RSSI/channel and BLE advertisement/iBeacon diagnostic monitor with OLED summary and RGB LED indicator."
     }
   ]
 }
