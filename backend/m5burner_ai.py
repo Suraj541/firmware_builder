@@ -574,12 +574,8 @@ def _synthesize_safe_config(
     }
     warnings: List[str] = []
 
-    blocked = set(board.get("blocked_strapping_gpio", []))
-    flash = set(board.get("flash_reserved_gpio", []))
-    safe = [p for p in board.get("safe_gpio", []) if p not in blocked and p not in flash]
-    input_only = [p for p in board.get("input_only_gpio", []) if p not in blocked and p not in flash]
+    safe, input_only = ai_validator.auto_assign_pin_pools(board)
     i2c = board.get("default_i2c") or {}
-    built_in = board.get("built_in_pins") or {}
 
     # 1) Assign shared I2C pins first so single-pin/CS peripherals never steal default SDA/SCL.
     for feat_id, sda_k, scl_k in (
@@ -598,7 +594,15 @@ def _synthesize_safe_config(
         if not isinstance(v, bool) and isinstance(v, int) and ai_validator.is_pin_config_key(k):
             used_pins.add(v)
 
-    def pick_free(pool: Sequence[int], preferred: Optional[int] = None) -> Optional[int]:
+    def pick_free(
+        pool: Sequence[int],
+        *,
+        built_in_pin: Optional[int] = None,
+        preferred: Optional[int] = None,
+    ) -> Optional[int]:
+        if built_in_pin is not None and built_in_pin not in used_pins:
+            used_pins.add(built_in_pin)
+            return built_in_pin
         if isinstance(preferred, int) and preferred in pool and preferred not in used_pins:
             used_pins.add(preferred)
             return preferred
@@ -640,32 +644,32 @@ def _synthesize_safe_config(
             cfg[key] = default_val
             backfilled_defaults.append(key)
 
-    # 3) Auto-assign required & SPI CS pins first, keeping SPI CS lines distinct.
+    # 3) Auto-assign built-in pins first, then required & SPI CS pins, keeping SPI CS lines distinct.
     pin_targets: List[str] = [k for k in required_fields if ai_validator.is_pin_config_key(k)]
-    for opt_cs in ("lora_cs_pin", "sd_cs_pin"):
-        if opt_cs in optional_fields and opt_cs not in pin_targets:
-            pin_targets.append(opt_cs)
+    for opt_pin in ("lora_cs_pin", "sd_cs_pin", "ir_tx_pin"):
+        if opt_pin in optional_fields and opt_pin not in pin_targets:
+            pin_targets.append(opt_pin)
 
-    for key in pin_targets:
+    built_in_first = [
+        k for k in pin_targets if ai_validator.built_in_pin_for_key(board, k) is not None
+    ]
+    generic_rest = [
+        k for k in pin_targets if ai_validator.built_in_pin_for_key(board, k) is None
+    ]
+
+    for key in built_in_first + generic_rest:
         if key in cfg:
             continue
+        if key == "ir_tx_pin" and "ir_rx_pin" in cfg:
+            continue
+        bi_pin = ai_validator.built_in_pin_for_key(board, key)
         meta_def = field_meta.get(key, {}).get("default")
         pref = int(meta_def) if isinstance(meta_def, int) and not isinstance(meta_def, bool) else None
-        if key == "ultrasonic_echo_pin":
-            pin = pick_free(input_only + safe, preferred=pref)
-        else:
-            pin = pick_free(safe, preferred=pref)
+        pool = input_only + safe if key == "ultrasonic_echo_pin" else safe
+        pin = pick_free(pool, built_in_pin=bi_pin, preferred=pref)
         if pin is not None:
             cfg[key] = pin
             backfilled_defaults.append(key)
-
-    # 4) Optional IR TX pin if built-in or a safe GPIO remains free.
-    if "ir_remote" in feature_ids and "ir_tx_pin" not in cfg and "ir_rx_pin" not in cfg:
-        bi_ir = built_in.get("ir_tx")
-        ir_pref = bi_ir if isinstance(bi_ir, int) else None
-        pin = pick_free(safe, preferred=ir_pref)
-        if pin is not None:
-            cfg["ir_tx_pin"] = pin
 
     if backfilled_defaults:
         warnings.append(
