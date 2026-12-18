@@ -4,6 +4,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { StageStatusIcon } from "@/components/ESPFirmwareStudio";
 import { detectPinConflicts } from "@/lib/conflicts";
 import {
+  estimateFlashBytes,
+  getFlashUsageStatus,
+  partitionCapacityBytes,
+  resolveEffectivePartition,
+} from "@/lib/payload";
+import {
   assignPins,
   canSharePin,
   enableFeature,
@@ -12,7 +18,6 @@ import {
   filterCompatibleFeatures,
   pinOptions,
 } from "@/lib/pins";
-import { resolvePartition } from "@/lib/pipeline";
 import type {
   BackendStage,
   DiscoverMergeResult,
@@ -27,35 +32,6 @@ import type { Board, Catalog } from "@/types/catalog";
 
 const MAX_SELECTED_FIRMWARES = 5;
 
-const FEATURE_EST_KB: Record<string, number> = {
-  wifi: 68,
-  ble_beacon: 48,
-  esp_now: 20,
-  captive_portal: 65,
-  mqtt: 45,
-  http_webhook: 45,
-  websocket: 40,
-  dht22: 18,
-  bme280: 24,
-  mpu6050: 22,
-  ultrasonic: 14,
-  relay: 12,
-  servo: 19,
-  neopixel: 16,
-  oled: 52,
-  tft: 64,
-  ota: 42,
-  deep_sleep: 10,
-  sd_logger: 36,
-  m5_unified: 98,
-  net_scanner: 74,
-  ir_remote: 56,
-  espnow_mesh: 34,
-  lora_radio: 72,
-  web_portal: 84,
-  usb_hid: 18,
-};
-
 function shortRepoLabel(url: string): string {
   const m = url.match(/github\.com\/([^/]+\/[^/]+)/i);
   return m ? m[1] : url;
@@ -69,7 +45,7 @@ export interface M5BurnerSplitterProps {
   onChangeSelectedFirmwares: (next: M5BurnerItem[]) => void;
   pickedFunctions: SplitFunctionItem[];
   onChangePickedFunctions: (next: SplitFunctionItem[]) => void;
-  pins: Record<string, number>;
+  pins: Record<string, number | null>;
   config: Record<string, string>;
   customRulePrompt: string;
   stages: readonly BackendStage[];
@@ -77,7 +53,7 @@ export interface M5BurnerSplitterProps {
   building: boolean;
   errorMessage: string | null;
   result: DiscoverMergeResult | null;
-  onChangePin: (key: string, pin: number) => void;
+  onChangePin: (key: string, pin: number | null) => void;
   onChangeConfig: (key: string, value: string) => void;
   onChangeCustomRulePrompt: (value: string) => void;
   onMergeAndSimulate: (
@@ -278,10 +254,18 @@ export function M5BurnerSplitter({
     return filterCompatibleFeatures(catalog, board, next);
   }, [pickedFunctions, catalog, board]);
 
+  const numericPins = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(pins)) {
+      if (typeof v === "number") out[k] = v;
+    }
+    return out;
+  }, [pins]);
+
   const resolvedPins = useMemo(
     () =>
-      board ? assignPins(catalog, board, resolvedCatalogFeatures, pins) : {},
-    [catalog, board, resolvedCatalogFeatures, pins],
+      board ? assignPins(catalog, board, resolvedCatalogFeatures, numericPins) : {},
+    [catalog, board, resolvedCatalogFeatures, numericPins],
   );
 
   const conflicts = useMemo(
@@ -297,27 +281,66 @@ export function M5BurnerSplitter({
     [pickedFunctions],
   );
 
-  const partition = useMemo(
-    () => resolvePartition(catalog, resolvedCatalogFeatures),
-    [catalog, resolvedCatalogFeatures],
-  );
-
-  // Estimate merged firmware flash size cleanly
-  const estKb = useMemo(() => {
-    if (result?.size_bytes) return Math.round(result.size_bytes / 1024);
-    const baseKb = board?.chip_family === "ESP8266" ? 310 : 620;
-    const catKb = resolvedCatalogFeatures.reduce(
-      (sum, fid) => sum + (FEATURE_EST_KB[fid] ?? 24),
-      0,
-    );
-    const forgedKb = pickedFunctions
+  const estimatedBytes = useMemo(() => {
+    const forgedExtraBytes = pickedFunctions
       .filter((fn) => !fn.mapped_module_id)
-      .reduce((sum, fn) => sum + fn.estimated_flash_kb, 0);
-    return baseKb + catKb + forgedKb;
-  }, [board?.chip_family, resolvedCatalogFeatures, pickedFunctions, result?.size_bytes]);
+      .reduce((sum, fn) => sum + fn.estimated_flash_kb * 1000, 0);
+    return estimateFlashBytes(
+      board?.chip_family,
+      resolvedCatalogFeatures,
+      forgedExtraBytes,
+    );
+  }, [board?.chip_family, resolvedCatalogFeatures, pickedFunctions]);
 
-  const flashCapKb = (board?.flash_size_mb ?? 4) * 1024;
-  const estPct = Math.min(100, Math.max(4, (estKb / flashCapKb) * 100));
+  const estBytes = result?.size_bytes ?? estimatedBytes;
+  const partition = useMemo(
+    () =>
+      resolveEffectivePartition(
+        catalog,
+        resolvedCatalogFeatures,
+        estBytes,
+        board?.chip_family,
+        board?.flash_size_mb,
+      ),
+    [catalog, resolvedCatalogFeatures, estBytes, board?.chip_family, board?.flash_size_mb],
+  );
+  const activePartitionFile = result?.partition ?? partition.file;
+  const activePartitionCap = useMemo(
+    () =>
+      partitionCapacityBytes(
+        activePartitionFile,
+        board?.chip_family,
+        board?.flash_size_mb,
+      ),
+    [activePartitionFile, board?.chip_family, board?.flash_size_mb],
+  );
+  const flashUsage = useMemo(
+    () =>
+      getFlashUsageStatus(
+        estBytes,
+        activePartitionCap,
+        activePartitionFile,
+        resolvedCatalogFeatures.includes("ota"),
+      ),
+    [estBytes, activePartitionCap, activePartitionFile, resolvedCatalogFeatures],
+  );
+  const estKb = Math.round(estBytes / 1024);
+  const flashCapKb = Math.round(activePartitionCap / 1024);
+
+  const pipelinePct = useMemo(() => {
+    const total = Math.max(1, stages.length);
+    let score = 0;
+    for (const st of stages) {
+      if (st.status === "success" || st.status === "skipped" || st.status === "warning") {
+        score += 1;
+      } else if (st.status === "running") {
+        score += 0.5;
+      }
+    }
+    return building
+      ? Math.min(96, Math.max(8, Math.round((score / total) * 100)))
+      : Math.round((score / total) * 100);
+  }, [stages, building]);
 
   const enabledPinKeys = useMemo(
     () => Object.keys(resolvedPins),
@@ -325,6 +348,7 @@ export function M5BurnerSplitter({
   );
 
   function toggleFirmwareSelection(fw: M5BurnerItem) {
+    if (building) return;
     if (selectedFidSet.has(fw.fid)) {
       onChangeSelectedFirmwares(selectedFirmwares.filter((x) => x.fid !== fw.fid));
       onChangePickedFunctions(
@@ -337,6 +361,7 @@ export function M5BurnerSplitter({
   }
 
   async function quickPickTrio() {
+    if (building) return;
     const picks: M5BurnerItem[] = [];
     const want = ["bruce", "nemo", "pirate"];
     for (const key of want) {
@@ -368,7 +393,7 @@ export function M5BurnerSplitter({
   }
 
   function toggleSplitFunction(fn: SplitFunctionItem) {
-    if (fn.board_compatible === false) return;
+    if (building || fn.board_compatible === false) return;
     if (pickedIdSet.has(fn.func_id)) {
       onChangePickedFunctions(
         pickedFunctions.filter((x) => x.func_id !== fn.func_id),
@@ -379,6 +404,7 @@ export function M5BurnerSplitter({
   }
 
   function selectAllInGroup(group: SplitFirmwareGroup) {
+    if (building) return;
     const compatible = group.functions.filter((fn) => fn.board_compatible !== false);
     const merged = [...pickedFunctions];
     for (const fn of compatible) {
@@ -390,6 +416,7 @@ export function M5BurnerSplitter({
   }
 
   function clearGroup(group: SplitFirmwareGroup) {
+    if (building) return;
     onChangePickedFunctions(
       pickedFunctions.filter((fn) => fn.source_fid !== group.fid),
     );
@@ -438,8 +465,9 @@ export function M5BurnerSplitter({
           {catalogState.items.length > 0 ? (
             <button
               type="button"
+              disabled={building}
               onClick={quickPickTrio}
-              className="inline-flex items-center gap-1.5 px-gutter-md py-1.5 rounded-md bg-dark-surface-container-high border border-dark-outline-variant hover:border-dark-primary text-dark-primary font-label text-label-sm transition-colors"
+              className="inline-flex items-center gap-1.5 px-gutter-md py-1.5 rounded-md bg-dark-surface-container-high border border-dark-outline-variant hover:border-dark-primary text-dark-primary font-label text-label-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <span
                 className="material-symbols-outlined"
@@ -482,11 +510,13 @@ export function M5BurnerSplitter({
               {selectedFirmwares.length > 0 ? (
                 <button
                   type="button"
+                  disabled={building}
                   onClick={() => {
+                    if (building) return;
                     onChangeSelectedFirmwares([]);
                     onChangePickedFunctions([]);
                   }}
-                  className="px-2 py-0.5 rounded bg-dark-surface-container-low border border-dark-outline-variant hover:border-dark-primary font-mono text-[11px] text-dark-on-surface-variant hover:text-dark-on-surface"
+                  className="px-2 py-0.5 rounded bg-dark-surface-container-low border border-dark-outline-variant hover:border-dark-primary font-mono text-[11px] text-dark-on-surface-variant hover:text-dark-on-surface disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Clear
                 </button>
@@ -571,7 +601,8 @@ export function M5BurnerSplitter({
               catalogState.items.map((fw) => {
                 const checked = selectedFidSet.has(fw.fid);
                 const disabled =
-                  !checked && selectedFirmwares.length >= MAX_SELECTED_FIRMWARES;
+                  building ||
+                  (!checked && selectedFirmwares.length >= MAX_SELECTED_FIRMWARES);
                 return (
                   <label
                     key={fw.fid}
@@ -753,15 +784,17 @@ export function M5BurnerSplitter({
                         <div className="flex items-center gap-1">
                           <button
                             type="button"
+                            disabled={building}
                             onClick={() => selectAllInGroup(group)}
-                            className="px-1.5 py-0.5 rounded bg-dark-surface-container-lowest border border-dark-outline-variant hover:border-dark-primary font-mono text-[10px] text-dark-primary"
+                            className="px-1.5 py-0.5 rounded bg-dark-surface-container-lowest border border-dark-outline-variant hover:border-dark-primary font-mono text-[10px] text-dark-primary disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             Select All
                           </button>
                           <button
                             type="button"
+                            disabled={building}
                             onClick={() => clearGroup(group)}
-                            className="px-1.5 py-0.5 rounded bg-dark-surface-container-lowest border border-dark-outline-variant hover:border-dark-outline font-mono text-[10px] text-dark-on-surface-variant"
+                            className="px-1.5 py-0.5 rounded bg-dark-surface-container-lowest border border-dark-outline-variant hover:border-dark-outline font-mono text-[10px] text-dark-on-surface-variant disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             Clear
                           </button>
@@ -779,10 +812,10 @@ export function M5BurnerSplitter({
                             <button
                               key={fn.func_id}
                               type="button"
-                              disabled={incompat}
+                              disabled={building || incompat}
                               onClick={() => toggleSplitFunction(fn)}
                               className={`w-full text-left rounded border p-gutter-xs transition-colors duration-state-change flex items-start justify-between gap-2 ${
-                                incompat
+                                incompat || building
                                   ? "bg-dark-surface-container-lowest border-dark-outline-variant/50 opacity-55 cursor-not-allowed"
                                   : active
                                     ? "bg-dark-surface-container-high border-dark-primary"
@@ -852,8 +885,9 @@ export function M5BurnerSplitter({
                   3. Merged Cross-Firmware Stack
                 </h3>
                 <p className="font-body text-body-sm text-dark-on-surface-variant">
-                  {board?.chip_family ?? "ESP32"} · {partition.file}
+                  {board?.chip_family ?? "ESP32"} · {activePartitionFile}
                   {partition.otaCapable ? " (OTA)" : ""}
+                  {partition.autoSelectedHugeApp ? " · Auto 3 MB" : ""}
                 </p>
               </div>
               <span className="font-mono text-mono-sm text-dark-primary tabular-nums">
@@ -885,9 +919,10 @@ export function M5BurnerSplitter({
                     </div>
                     <button
                       type="button"
+                      disabled={building}
                       aria-label={`Remove ${fn.function_name}`}
                       onClick={() => toggleSplitFunction(fn)}
-                      className="text-dark-on-surface-variant hover:text-blocked shrink-0 flex items-center"
+                      className="text-dark-on-surface-variant hover:text-blocked shrink-0 flex items-center disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       <span
                         className="material-symbols-outlined"
@@ -903,22 +938,57 @@ export function M5BurnerSplitter({
             )}
 
             {/* Flash Footprint */}
-            <div className="flex flex-col gap-1 pt-gutter-xs border-t border-dark-outline-variant/60">
-              <div className="flex items-center justify-between">
+            <div className="flex flex-col gap-1.5 pt-gutter-xs border-t border-dark-outline-variant/60">
+              <div className="flex items-center justify-between gap-2">
                 <span className="font-label text-label-sm text-dark-on-surface-variant">
                   {result?.size_bytes ? "Compiled App Size" : "Estimated Footprint"}
                 </span>
-                <span className="font-mono text-mono-sm text-dark-on-surface tabular-nums">
+                <span
+                  className={`font-mono text-mono-sm tabular-nums ${
+                    flashUsage.level === "critical"
+                      ? "text-blocked"
+                      : flashUsage.level === "warning"
+                        ? "text-caution"
+                        : "text-dark-on-surface"
+                  }`}
+                >
                   {estKb.toLocaleString()} KB / {flashCapKb.toLocaleString()} KB (
-                  {estPct.toFixed(1)}%)
+                  {flashUsage.rawPct.toFixed(1)}%)
                 </span>
               </div>
               <div className="w-full h-2 rounded-full bg-dark-surface-container-lowest overflow-hidden border border-dark-outline-variant">
                 <div
-                  className="h-full rounded-full bg-dark-primary transition-all duration-state-change"
-                  style={{ width: `${estPct.toFixed(1)}%` }}
+                  className={`h-full rounded-full transition-all duration-state-change ${
+                    flashUsage.level === "critical"
+                      ? "bg-blocked"
+                      : flashUsage.level === "warning"
+                        ? "bg-caution"
+                        : "bg-dark-primary"
+                  }`}
+                  style={{ width: `${flashUsage.barPct.toFixed(1)}%` }}
                 />
               </div>
+              {flashUsage.warningMessage ? (
+                <div
+                  role="status"
+                  className={`rounded px-gutter-sm py-1 border font-mono text-[11px] flex items-start gap-1.5 ${
+                    flashUsage.level === "critical"
+                      ? "bg-blocked-container/40 border-blocked text-on-blocked-container"
+                      : "bg-caution-container/40 border-caution text-on-caution-container"
+                  }`}
+                >
+                  <span
+                    className={`material-symbols-outlined shrink-0 ${
+                      flashUsage.level === "critical" ? "text-blocked" : "text-caution"
+                    }`}
+                    style={{ fontSize: "15px" }}
+                    aria-hidden="true"
+                  >
+                    warning
+                  </span>
+                  <span>{flashUsage.warningMessage}</span>
+                </div>
+              ) : null}
             </div>
           </article>
 
@@ -1019,10 +1089,11 @@ export function M5BurnerSplitter({
                           <td className="px-gutter-sm py-1">
                             <select
                               value={currentPin}
+                              disabled={building}
                               onChange={(e) =>
                                 onChangePin(key, Number(e.target.value))
                               }
-                              className="rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-1.5 py-0.5 font-mono text-[11px] text-dark-on-surface focus:border-dark-primary focus:outline-none"
+                              className="rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-1.5 py-0.5 font-mono text-[11px] text-dark-on-surface focus:border-dark-primary focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                               {options.map((opt) => (
                                 <option
@@ -1081,32 +1152,35 @@ export function M5BurnerSplitter({
                 <div className="grid grid-cols-2 gap-gutter-xs">
                   <input
                     type="text"
+                    disabled={building}
                     value={config.wifi_ssid ?? ""}
                     onChange={(e) => onChangeConfig("wifi_ssid", e.target.value)}
                     placeholder="Wi-Fi SSID (default: ESP-Studio-Lab)"
-                    className="rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-2 py-1 font-mono text-[11px] text-dark-on-surface focus:border-dark-primary focus:outline-none"
+                    className="rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-2 py-1 font-mono text-[11px] text-dark-on-surface focus:border-dark-primary focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
                   />
                   <input
                     type="password"
+                    disabled={building}
                     value={config.wifi_pass ?? ""}
                     onChange={(e) => onChangeConfig("wifi_pass", e.target.value)}
                     placeholder="Wi-Fi Pass (auto lab default)"
-                    className="rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-2 py-1 font-mono text-[11px] text-dark-on-surface focus:border-dark-primary focus:outline-none"
+                    className="rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-2 py-1 font-mono text-[11px] text-dark-on-surface focus:border-dark-primary focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
                   />
                 </div>
                 <textarea
                   rows={2}
+                  disabled={building}
                   value={customRulePrompt}
                   onChange={(e) => onChangeCustomRulePrompt(e.target.value)}
                   placeholder="Optional custom AI integration prompt across picked modules..."
-                  className="rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-2 py-1 font-body text-body-sm text-dark-on-surface focus:border-dark-primary focus:outline-none"
+                  className="rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-2 py-1 font-body text-body-sm text-dark-on-surface focus:border-dark-primary focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
                 />
               </div>
             ) : null}
           </div>
 
           {/* Primary Build CTA */}
-          <div className="flex items-center gap-gutter-sm">
+          <div className="flex flex-col gap-gutter-xs">
             <button
               type="button"
               disabled={building || Boolean(blockedReason)}
@@ -1117,7 +1191,7 @@ export function M5BurnerSplitter({
                   resolvedCatalogFeatures,
                 )
               }
-              className="flex-1 inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-md bg-dark-primary text-dark-on-primary hover:bg-dark-secondary transition-colors duration-state-change disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-md bg-dark-primary text-dark-on-primary hover:bg-dark-secondary transition-colors duration-state-change disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <span
                 className={`material-symbols-outlined ${building ? "animate-spin" : ""}`}
@@ -1133,13 +1207,38 @@ export function M5BurnerSplitter({
               </span>
             </button>
             {building ? (
-              <button
-                type="button"
-                onClick={onCancelBuild}
-                className="px-gutter-md py-gutter-sm rounded-md bg-dark-surface-container-high border border-dark-outline-variant text-blocked hover:border-blocked font-label text-label-sm"
-              >
-                Stop
-              </button>
+              <div className="rounded-md bg-dark-surface-container-low border border-dark-primary/50 p-gutter-sm flex items-center gap-gutter-sm">
+                <span className="font-mono text-[11px] text-dark-primary tabular-nums shrink-0">
+                  {pipelinePct}%
+                </span>
+                <div
+                  role="progressbar"
+                  aria-label="Splitter build progress"
+                  aria-valuenow={pipelinePct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  className="flex-1 h-2 rounded-full bg-dark-surface-container-lowest border border-dark-outline-variant overflow-hidden"
+                >
+                  <div
+                    className="h-full rounded-full bg-dark-primary transition-all duration-surface-enter"
+                    style={{ width: `${pipelinePct}%` }}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={onCancelBuild}
+                  className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded-md bg-blocked-container border border-blocked text-on-blocked-container hover:bg-blocked/30 font-label text-label-sm shrink-0"
+                >
+                  <span
+                    className="material-symbols-outlined"
+                    style={{ fontSize: "14px" }}
+                    aria-hidden="true"
+                  >
+                    cancel
+                  </span>
+                  <span>Cancel Build</span>
+                </button>
+              </div>
             ) : null}
           </div>
 
@@ -1171,19 +1270,37 @@ export function M5BurnerSplitter({
               </button>
             </div>
             <ol className="flex flex-col gap-1">
-              {stages.map((st, idx) => (
-                <li key={st.id} className="flex items-start gap-2 py-0.5">
-                  <StageStatusIcon status={st.status} />
-                  <div className="min-w-0 flex flex-col">
-                    <span className="font-body text-body-sm text-dark-on-surface truncate">
-                      {st.name || `${idx + 1}. ${st.id}`}
-                    </span>
-                    <span className="font-mono text-[11px] text-dark-on-surface-variant truncate">
-                      {st.summary}
-                    </span>
-                  </div>
-                </li>
-              ))}
+              {stages.map((st, idx) => {
+                const isStage4Skipped =
+                  st.id === "boot" &&
+                  (st.status === "skipped" ||
+                    (st.status === "warning" &&
+                      (result?.simulation?.status === "skipped" ||
+                        /skip|no machine|unsupported/i.test(st.summary))));
+                return (
+                  <li key={st.id} className="flex items-start gap-2 py-0.5">
+                    <StageStatusIcon
+                      status={isStage4Skipped ? "skipped" : st.status}
+                    />
+                    <div className="min-w-0 flex flex-col">
+                      <span className="font-body text-body-sm text-dark-on-surface truncate">
+                        {st.name || `${idx + 1}. ${st.id}`}
+                      </span>
+                      <span
+                        className={`font-mono text-[11px] ${
+                          isStage4Skipped
+                            ? "text-on-caution-container/90 whitespace-normal break-words"
+                            : "text-dark-on-surface-variant truncate"
+                        }`}
+                      >
+                        {isStage4Skipped && !/^skipped/i.test(st.summary)
+                          ? `Skipped — ${st.summary}`
+                          : st.summary}
+                      </span>
+                    </div>
+                  </li>
+                );
+              })}
             </ol>
           </div>
 
