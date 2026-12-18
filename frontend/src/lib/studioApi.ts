@@ -60,6 +60,34 @@ export interface ModuleSourceFile {
   content: string;
 }
 
+export interface ForgeLiveInfo {
+  slug: string;
+  filename: string;
+  github_url?: string;
+  lib_deps?: string[];
+}
+
+export interface ForgedModuleMeta {
+  slug: string;
+  feature_id: string;
+  name: string;
+  flag: string;
+  filename: string;
+  module_relpath: string;
+  namespace: string;
+  init_fn: string;
+  tick_fn: string;
+  code: string;
+  lib_deps: string[];
+  description: string;
+  github_url: string;
+  github_reference?: Record<string, unknown>;
+  github_files?: string[];
+  attempts?: number;
+  repair_logs?: string[];
+  ai_used?: boolean;
+}
+
 export interface DiscoverMergeResult {
   job_id: string;
   board_id: string;
@@ -75,11 +103,15 @@ export interface DiscoverMergeResult {
   size_bytes?: number;
   uart_log: string;
   references: M5BurnerItem[];
+  forged_module?: ForgedModuleMeta | null;
+  forged_modules?: ForgedModuleMeta[];
+  repair_logs?: string[];
   source_preview: {
     platformio_ini: string;
     user_config_h: string;
     main_cpp: string;
-    modules: ModuleSourceFile[];
+    modules?: Array<string | ModuleSourceFile>;
+    module_files?: ModuleSourceFile[];
   };
   synthesized: {
     requested_functions: string[];
@@ -105,6 +137,26 @@ export interface AiDiscoverMergePayload {
   features: string[];
   config: Record<string, string | number | boolean>;
   custom_rule_prompt?: string;
+}
+
+export interface AiForgeModulePayload {
+  board_id: string;
+  requested_function: string;
+  features: string[];
+  config: Record<string, string | number | boolean>;
+  custom_rule_prompt?: string;
+  max_retries?: number;
+}
+
+export interface SaveCustomModulePayload {
+  slug: string;
+  name: string;
+  category?: string;
+  flag?: string;
+  description?: string;
+  github_url?: string;
+  lib_deps: string[];
+  code: string;
 }
 
 export function aiHeadersFromSettings(
@@ -160,16 +212,19 @@ export interface StreamCallbacks {
   onStage?: (stage: BackendStage & { stage: number }) => void;
   onDiscovery?: (references: M5BurnerItem[]) => void;
   onSynthesis?: (data: { features: string[]; partition: string }) => void;
+  onForgeModule?: (data: ForgeLiveInfo) => void;
+  onForgeHeal?: (data: { attempt: number; note: string; slug: string }) => void;
   onUartLine?: (line: string) => void;
 }
 
-export async function streamAiDiscoverAndMerge(
-  payload: AiDiscoverMergePayload,
+async function _streamPipeline(
+  url: string,
+  payload: unknown,
   aiSettings: AiSettings | null,
   callbacks: StreamCallbacks,
   signal?: AbortSignal,
 ): Promise<DiscoverMergeResult> {
-  const res = await fetch(`${API_ORIGIN}/api/ai-discover-and-merge?stream=1`, {
+  const res = await fetch(url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -214,6 +269,21 @@ export async function streamAiDiscoverAndMerge(
         features: (event.features as string[]) ?? [],
         partition: String(event.partition ?? ""),
       });
+    } else if (kind === "forge_module") {
+      callbacks.onForgeModule?.({
+        slug: String(event.slug ?? ""),
+        filename: String(event.filename ?? ""),
+        github_url: typeof event.github_url === "string" ? event.github_url : "",
+        lib_deps: Array.isArray(event.lib_deps)
+          ? event.lib_deps.map(String)
+          : [],
+      });
+    } else if (kind === "forge_heal") {
+      callbacks.onForgeHeal?.({
+        attempt: Number(event.attempt ?? 1),
+        note: String(event.note ?? ""),
+        slug: String(event.slug ?? ""),
+      });
     } else if (kind === "uart") {
       if (typeof event.line === "string") callbacks.onUartLine?.(event.line);
     } else if (kind === "error") {
@@ -241,6 +311,59 @@ export async function streamAiDiscoverAndMerge(
     throw new Error("Build stream ended before releasing firmware artifacts.");
   }
   return finalResult;
+}
+
+export function streamAiDiscoverAndMerge(
+  payload: AiDiscoverMergePayload,
+  aiSettings: AiSettings | null,
+  callbacks: StreamCallbacks,
+  signal?: AbortSignal,
+): Promise<DiscoverMergeResult> {
+  return _streamPipeline(
+    `${API_ORIGIN}/api/ai-discover-and-merge?stream=1`,
+    payload,
+    aiSettings,
+    callbacks,
+    signal,
+  );
+}
+
+export function streamAiForgeModule(
+  payload: AiForgeModulePayload,
+  aiSettings: AiSettings | null,
+  callbacks: StreamCallbacks,
+  signal?: AbortSignal,
+): Promise<DiscoverMergeResult> {
+  return _streamPipeline(
+    `${API_ORIGIN}/api/ai-forge-module?stream=1`,
+    payload,
+    aiSettings,
+    callbacks,
+    signal,
+  );
+}
+
+export async function saveCustomModule(
+  payload: SaveCustomModulePayload,
+  signal?: AbortSignal,
+): Promise<{
+  saved: boolean;
+  feature_id: string;
+  flag: string;
+  module_path: string;
+  github_url: string;
+}> {
+  const res = await fetch(`${API_ORIGIN}/api/catalog/save-custom-module`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal,
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(extractBackendError(body?.detail) ?? `HTTP ${res.status}`);
+  }
+  return body;
 }
 
 function extractBackendError(detail: unknown): string | null {
