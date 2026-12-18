@@ -30076,7 +30076,7 @@
       "default_config": {
         "lora_chip": "sx1262",
         "lora_freq_mhz": 915,
-        "lora_cs_pin": 44,
+        "lora_cs_pin": 41,
         "lora_dio1_pin": 4,
         "lora_rst_pin": 2,
         "lora_busy_pin": 1,
