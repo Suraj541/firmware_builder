@@ -218,10 +218,19 @@ export function StitchHeader({
         <div className="relative" ref={dropdownRef}>
           <button
             type="button"
-            aria-expanded={dropdownOpen}
+            disabled={building}
+            title={
+              building
+                ? "Cancel active build before switching target board"
+                : "Switch target ESP32 / ESP8266 board"
+            }
+            aria-expanded={dropdownOpen && !building}
             aria-haspopup="listbox"
-            onClick={() => setDropdownOpen((o) => !o)}
-            className="inline-flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-md bg-dark-surface-container-high border border-dark-outline-variant hover:border-dark-primary transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary"
+            onClick={() => {
+              if (building) return;
+              setDropdownOpen((o) => !o);
+            }}
+            className="inline-flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-md bg-dark-surface-container-high border border-dark-outline-variant hover:border-dark-primary transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary disabled:opacity-55 disabled:cursor-not-allowed disabled:hover:border-dark-outline-variant"
           >
             <span
               className="material-symbols-outlined text-dark-primary"
@@ -246,11 +255,11 @@ export function StitchHeader({
               style={{ fontSize: "18px" }}
               aria-hidden="true"
             >
-              expand_more
+              {building ? "lock" : "expand_more"}
             </span>
           </button>
 
-          {dropdownOpen ? (
+          {dropdownOpen && !building ? (
             <div
               role="listbox"
               aria-label="Searchable Espressif Target Board Combobox"
