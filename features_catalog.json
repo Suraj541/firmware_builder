@@ -148,7 +148,11 @@
           "cs": 12
         }
       },
-      "arduino_board_id": "m5stack_cardputer"
+      "arduino_board_id": "m5stack_cardputer",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "m5stack-core2": {
       "name": "M5Stack Core2 (ESP32 + Touch + AXP PMIC)",
@@ -307,7 +311,11 @@
         },
         "bat_adc": 4
       },
-      "arduino_board_id": "lilygo_t_display_s3"
+      "arduino_board_id": "lilygo_t_display_s3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "seeed_xiao_esp32s3": {
       "name": "Seeed Studio XIAO_ESP32S3 (ESP32-S3)",
@@ -369,9 +377,14 @@
           "miso": 8,
           "mosi": 9,
           "ss": 44
-        }
+        },
+        "lora_cs": 41
       },
-      "arduino_board_id": "XIAO_ESP32S3"
+      "arduino_board_id": "XIAO_ESP32S3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "xiao_esp32s3_plus": {
       "name": "Seeed Studio XIAO_ESP32S3_PLUS (ESP32-S3)",
@@ -435,7 +448,11 @@
       "pio_board": "seeed_xiao_esp32s3",
       "arduino_variant": "XIAO_ESP32S3_Plus",
       "arduino_define": "ARDUINO_XIAO_ESP32S3_PLUS",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "seeed_xiao_esp32c3": {
       "name": "Seeed Studio XIAO_ESP32C3 (ESP32-C3)",
@@ -703,7 +720,11 @@
       "espressif_index_name": "ESP32-S3 Dev Board",
       "in_espressif_index": true,
       "notes": "GPIO19/20 native USB, GPIO26-32 SPI flash, GPIO33-37 octal PSRAM, GPIO43/44 UART0.",
-      "arduino_board_id": "esp32s3"
+      "arduino_board_id": "esp32s3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "esp32-s2-saola-1": {
       "name": "Espressif ESP32-S2-Saola-1",
@@ -1038,7 +1059,11 @@
       "cdc_on_boot": true,
       "espressif_index_name": "Arduino Nano ESP32",
       "in_espressif_index": true,
-      "arduino_board_id": "nano_nora"
+      "arduino_board_id": "nano_nora",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "nodemcuv2": {
       "name": "NodeMCU 1.0 (ESP-12E Module)",
@@ -1136,7 +1161,11 @@
       "buildable": true,
       "arduino_variant": "esp32_s3r8n16",
       "cdc_on_boot": true,
-      "arduino_board_id": "gen4-ESP32-S3R8n16"
+      "arduino_board_id": "gen4-ESP32-S3R8n16",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "adafruit_camera_esp32s3": {
       "name": "Adafruit pyCamera S3",
@@ -1198,7 +1227,11 @@
       "buildable": true,
       "arduino_variant": "adafruit_camera_esp32s3",
       "cdc_on_boot": true,
-      "arduino_board_id": "adafruit_camera_esp32s3"
+      "arduino_board_id": "adafruit_camera_esp32s3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "adafruit_feather_esp32_v2": {
       "name": "Adafruit Feather ESP32 V2",
@@ -1568,7 +1601,11 @@
       "buildable": true,
       "arduino_variant": "adafruit_feather_esp32s3",
       "cdc_on_boot": true,
-      "arduino_board_id": "adafruit_feather_esp32s3"
+      "arduino_board_id": "adafruit_feather_esp32s3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "adafruit_feather_esp32s3_nopsram": {
       "name": "Adafruit Feather ESP32-S3 No PSRAM",
@@ -1630,7 +1667,11 @@
       "buildable": true,
       "arduino_variant": "adafruit_feather_esp32s3_nopsram",
       "cdc_on_boot": true,
-      "arduino_board_id": "adafruit_feather_esp32s3_nopsram"
+      "arduino_board_id": "adafruit_feather_esp32s3_nopsram",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "adafruit_feather_esp32s3_reversetft": {
       "name": "Adafruit Feather ESP32-S3 Reverse TFT",
@@ -1692,7 +1733,11 @@
       "buildable": true,
       "arduino_variant": "adafruit_feather_esp32s3_reversetft",
       "cdc_on_boot": true,
-      "arduino_board_id": "adafruit_feather_esp32s3_reversetft"
+      "arduino_board_id": "adafruit_feather_esp32s3_reversetft",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "adafruit_feather_esp32s3_tft": {
       "name": "Adafruit Feather ESP32-S3 TFT",
@@ -1754,7 +1799,11 @@
       "buildable": true,
       "arduino_variant": "adafruit_feather_esp32s3_tft",
       "cdc_on_boot": true,
-      "arduino_board_id": "adafruit_feather_esp32s3_tft"
+      "arduino_board_id": "adafruit_feather_esp32s3_tft",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "adafruit_funhouse_esp32s2": {
       "name": "Adafruit FunHouse",
@@ -2004,7 +2053,11 @@
       "buildable": true,
       "arduino_variant": "adafruit_matrixportal_esp32s3",
       "cdc_on_boot": true,
-      "arduino_board_id": "adafruit_matrixportal_esp32s3"
+      "arduino_board_id": "adafruit_matrixportal_esp32s3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "adafruit_metro_esp32p4": {
       "name": "Adafruit Metro ESP32-P4",
@@ -2214,7 +2267,11 @@
       "buildable": true,
       "arduino_variant": "adafruit_metro_esp32s3",
       "cdc_on_boot": true,
-      "arduino_board_id": "adafruit_metro_esp32s3"
+      "arduino_board_id": "adafruit_metro_esp32s3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "adafruit_qtpy_esp32": {
       "name": "Adafruit QT Py ESP32",
@@ -2440,7 +2497,11 @@
       "buildable": true,
       "arduino_variant": "adafruit_qtpy_esp32s3_n4r2",
       "cdc_on_boot": true,
-      "arduino_board_id": "adafruit_qtpy_esp32s3_n4r2"
+      "arduino_board_id": "adafruit_qtpy_esp32s3_n4r2",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "adafruit_qtpy_esp32s3_nopsram": {
       "name": "Adafruit QT Py ESP32-S3 No PSRAM",
@@ -2502,7 +2563,11 @@
       "buildable": true,
       "arduino_variant": "adafruit_qtpy_esp32s3_nopsram",
       "cdc_on_boot": true,
-      "arduino_board_id": "adafruit_qtpy_esp32s3_nopsram"
+      "arduino_board_id": "adafruit_qtpy_esp32s3_nopsram",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "adafruit_qualia_s3_rgb666": {
       "name": "Adafruit Qualia ESP32-S3 RGB666",
@@ -2564,7 +2629,11 @@
       "buildable": true,
       "arduino_variant": "adafruit_qualia_s3_rgb666",
       "cdc_on_boot": true,
-      "arduino_board_id": "adafruit_qualia_s3_rgb666"
+      "arduino_board_id": "adafruit_qualia_s3_rgb666",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "agruminolemon": {
       "name": "Lifely Agrumino Lemon v4",
@@ -2706,7 +2775,11 @@
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "alfredo-nou3",
       "arduino_define": "ARDUINO_ALFREDO_NOU3",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "alksesp32": {
       "name": "ALKS ESP32",
@@ -2823,7 +2896,11 @@
       "arduino_board_id": "amyboard",
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "amyboard",
-      "arduino_define": "ARDUINO_AMYBOARD"
+      "arduino_define": "ARDUINO_AMYBOARD",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "arduino_nesso_n1": {
       "name": "Arduino Nesso N1",
@@ -2941,7 +3018,11 @@
       "arduino_board_id": "aslcanx2",
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "aslcanx2",
-      "arduino_define": "ARDUINO_ASL_CAN_X2"
+      "arduino_define": "ARDUINO_ASL_CAN_X2",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "atd147_s3": {
       "name": "ArtronShop ATD1.47-S3",
@@ -3002,7 +3083,11 @@
       },
       "buildable": true,
       "arduino_variant": "atd147_s3",
-      "arduino_board_id": "atd147_s3"
+      "arduino_board_id": "atd147_s3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "atd35s3": {
       "name": "ATD3.5-S3",
@@ -3065,7 +3150,11 @@
       "arduino_board_id": "atd35s3",
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "atd35s3",
-      "arduino_define": "ARDUINO_ATD143_S3"
+      "arduino_define": "ARDUINO_ATD143_S3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "atmegazero_esp32s2": {
       "name": "EspinalLab ATMegaZero ESP32-S2",
@@ -3193,7 +3282,11 @@
       },
       "buildable": true,
       "arduino_variant": "Aventen_S3_Sync",
-      "arduino_board_id": "aventen_s3_sync"
+      "arduino_board_id": "aventen_s3_sync",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "axiometa_genesis_mini": {
       "name": "Axiometa Genesis Mini",
@@ -3257,7 +3350,11 @@
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "axiometa_genesis_mini",
       "arduino_define": "ARDUINO_AXIOMETA_GENESIS_MINI",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "axiometa_genesis_one": {
       "name": "Axiometa Genesis One",
@@ -3321,7 +3418,11 @@
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "axiometa_genesis_one",
       "arduino_define": "ARDUINO_AXIOMETA_GENESIS_ONE",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "axiometa_pixie_m1": {
       "name": "Axiometa PIXIE M1",
@@ -3385,7 +3486,11 @@
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "axiometa_pixie_m1",
       "arduino_define": "ARDUINO_AXIOMETA_PIXIE_M1",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "az-delivery-devkit-v4": {
       "name": "AZ-Delivery ESP-32 Dev Kit C V4",
@@ -3501,7 +3606,11 @@
       "buildable": true,
       "arduino_variant": "Bee_Data_Logger",
       "cdc_on_boot": true,
-      "arduino_board_id": "Bee_Data_Logger"
+      "arduino_board_id": "Bee_Data_Logger",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "bee_motion": {
       "name": "Smart Bee Motion",
@@ -3673,7 +3782,11 @@
       "buildable": true,
       "arduino_variant": "Bee_Motion_S3",
       "cdc_on_boot": true,
-      "arduino_board_id": "Bee_Motion_S3"
+      "arduino_board_id": "Bee_Motion_S3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "bee_s3": {
       "name": "Smart Bee S3",
@@ -3735,7 +3848,11 @@
       "buildable": true,
       "arduino_variant": "Bee_S3",
       "cdc_on_boot": true,
-      "arduino_board_id": "Bee_S3"
+      "arduino_board_id": "Bee_S3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "bharatpi-a7672s-4g": {
       "name": "BharatPi A7672S 4G Module",
@@ -4019,7 +4136,11 @@
       "buildable": true,
       "arduino_variant": "bpi_leaf_s3",
       "cdc_on_boot": true,
-      "arduino_board_id": "bpi_leaf_s3"
+      "arduino_board_id": "bpi_leaf_s3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "canipulator_v1": {
       "name": "CANipulator V1 (ESP32-C6)",
@@ -4297,7 +4418,11 @@
       "arduino_board_id": "circuitart_zero_s3",
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "circuitart_zero_s3",
-      "arduino_define": "ARDUINO_CIRCUITART_ZERO_S3"
+      "arduino_define": "ARDUINO_CIRCUITART_ZERO_S3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "cnrs_aw2eth": {
       "name": "CNRS AW2ETH",
@@ -4513,7 +4638,11 @@
       "arduino_board_id": "crabik_slot_esp32_s3",
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "crabik_slot_esp32_s3",
-      "arduino_define": "ARDUINO_CRABIK_SLOT_ESP32_S3"
+      "arduino_define": "ARDUINO_CRABIK_SLOT_ESP32_S3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "cyobot_v2_esp32s3": {
       "name": "CYOBOT V2 ESP32S3",
@@ -4576,7 +4705,11 @@
       "arduino_board_id": "cyobot_v2_esp32s3",
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "cyobot_v2_esp32s3",
-      "arduino_define": "ARDUINO_CYOBOT_V2_ESP32S3"
+      "arduino_define": "ARDUINO_CYOBOT_V2_ESP32S3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "cytron_maker_esp32": {
       "name": "Cytron Maker ESP32",
@@ -4694,7 +4827,11 @@
       "buildable": true,
       "arduino_variant": "cytron_maker_feather_aiot_s3",
       "cdc_on_boot": true,
-      "arduino_board_id": "cytron_maker_feather_aiot_s3"
+      "arduino_board_id": "cytron_maker_feather_aiot_s3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "d-duino-32": {
       "name": "D-duino-32",
@@ -5098,7 +5235,11 @@
       "buildable": true,
       "arduino_variant": "deneyapkart1Av2",
       "cdc_on_boot": true,
-      "arduino_board_id": "deneyapkart1Av2"
+      "arduino_board_id": "deneyapkart1Av2",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "deneyapkartg": {
       "name": "Deneyap Kart G",
@@ -5205,7 +5346,11 @@
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "deneyapkartv2",
       "arduino_define": "ARDUINO_DYDKV2",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "deneyapmini": {
       "name": "Deneyap Mini",
@@ -5893,7 +6038,11 @@
       },
       "buildable": true,
       "arduino_variant": "dfrobot_firebeetle2_esp32s3",
-      "arduino_board_id": "dfrobot_firebeetle2_esp32s3"
+      "arduino_board_id": "dfrobot_firebeetle2_esp32s3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "dfrobot_lorawan_esp32s3": {
       "name": "DFRobot LoRaWAN ESP32-S3",
@@ -5954,7 +6103,11 @@
       },
       "buildable": true,
       "arduino_variant": "dfrobot_lorawan_esp32s3",
-      "arduino_board_id": "dfrobot_lorawan_esp32s3"
+      "arduino_board_id": "dfrobot_lorawan_esp32s3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "dfrobot_romeo_esp32s3": {
       "name": "DFRobot Romeo ESP32-S3",
@@ -6016,7 +6169,11 @@
       "buildable": true,
       "arduino_variant": "dfrobot_romeo_esp32s3",
       "cdc_on_boot": true,
-      "arduino_board_id": "dfrobot_romeo_esp32s3"
+      "arduino_board_id": "dfrobot_romeo_esp32s3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "dpu_esp32": {
       "name": "TAMC DPU ESP32",
@@ -6175,7 +6332,11 @@
       },
       "buildable": true,
       "arduino_variant": "Edgebox-ESP-100",
-      "arduino_board_id": "Edgebox-ESP-100"
+      "arduino_board_id": "Edgebox-ESP-100",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "eduinowifi": {
       "name": "Schirmilabs Eduino WiFi",
@@ -6277,7 +6438,11 @@
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "elecrow_crowpanel_7",
       "arduino_define": "ARDUINO_ELECROW_CROWPANEL_7",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "elegoo_esp32c6": {
       "name": "ELEGOO-ESP32-C6",
@@ -7360,7 +7525,11 @@
         "scl": 9
       },
       "buildable": true,
-      "arduino_variant": "esp32s3"
+      "arduino_variant": "esp32s3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "esp32-sbc-fabgl": {
       "name": "OLIMEX ESP32-SBC-FABGL",
@@ -8415,7 +8584,11 @@
       },
       "buildable": true,
       "arduino_variant": "esp32s3-devkit-lipo",
-      "arduino_board_id": "esp32s3-devkitlipo"
+      "arduino_board_id": "esp32s3-devkitlipo",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "esp32s3_powerfeather": {
       "name": "ESP32-S3 PowerFeather",
@@ -8477,7 +8650,11 @@
       "buildable": true,
       "arduino_variant": "esp32s3_powerfeather",
       "cdc_on_boot": true,
-      "arduino_board_id": "esp32s3_powerfeather"
+      "arduino_board_id": "esp32s3_powerfeather",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "esp32s3box": {
       "name": "Espressif ESP32-S3-Box",
@@ -8539,7 +8716,11 @@
       "buildable": true,
       "arduino_variant": "esp32s3box",
       "cdc_on_boot": true,
-      "arduino_board_id": "esp32s3box"
+      "arduino_board_id": "esp32s3box",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "esp32s3camlcd": {
       "name": "ESP32S3 CAM LCD",
@@ -8600,7 +8781,11 @@
       },
       "buildable": true,
       "arduino_variant": "esp32s3camlcd",
-      "arduino_board_id": "esp32s3camlcd"
+      "arduino_board_id": "esp32s3camlcd",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "esp32s3usbotg": {
       "name": "Espressif ESP32-S3-USB-OTG",
@@ -8661,7 +8846,11 @@
       },
       "buildable": true,
       "arduino_variant": "esp32s3usbotg",
-      "arduino_board_id": "esp32s3usbotg"
+      "arduino_board_id": "esp32s3usbotg",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "esp32thing": {
       "name": "SparkFun ESP32 Thing",
@@ -9546,7 +9735,11 @@
       "arduino_board_id": "fed4",
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "fed4",
-      "arduino_define": "ARDUINO_FED4"
+      "arduino_define": "ARDUINO_FED4",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "firebeetle32": {
       "name": "FireBeetle-ESP32",
@@ -9718,7 +9911,11 @@
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "fobe_quill_esp32s3_mesh",
       "arduino_define": "ARDUINO_FOBE_QUILL_ESP32S3_MESH",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "franzininho_wifi_esp32s2": {
       "name": "Franzininho WiFi",
@@ -9912,7 +10109,11 @@
         "scl": 9
       },
       "buildable": true,
-      "arduino_variant": "esp32s3"
+      "arduino_variant": "esp32s3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "freenove_esp32_wrover": {
       "name": "Freenove ESP32-Wrover",
@@ -10028,7 +10229,11 @@
       "arduino_board_id": "fri3d_2024_esp32s3",
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "fri3d_2024_esp32s3",
-      "arduino_define": "ARDUINO_FRI3D_2024_ESP32S3"
+      "arduino_define": "ARDUINO_FRI3D_2024_ESP32S3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "frogboard": {
       "name": "Frog Board ESP32",
@@ -10143,7 +10348,11 @@
       },
       "buildable": true,
       "arduino_variant": "ftswarmcontrolusbc",
-      "arduino_board_id": "ftSwarmControlUSBC"
+      "arduino_board_id": "ftSwarmControlUSBC",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "ftswarmcontrolusbmicro": {
       "name": "Elektrofuzzis ftSwarmControl USBMicro",
@@ -10258,7 +10467,11 @@
       },
       "buildable": true,
       "arduino_variant": "ftswarmduino",
-      "arduino_board_id": "ftSwarmDuino"
+      "arduino_board_id": "ftSwarmDuino",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "ftswarmjst": {
       "name": "Elektrofuzzis ftSwarmJST",
@@ -10373,7 +10586,11 @@
       },
       "buildable": true,
       "arduino_variant": "ftswarmpwrdrive",
-      "arduino_board_id": "ftSwarmPwrDrive"
+      "arduino_board_id": "ftSwarmPwrDrive",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "ftswarmrc": {
       "name": "ftSwarmRC",
@@ -10434,7 +10651,11 @@
       },
       "buildable": true,
       "arduino_variant": "ftswarmrc",
-      "arduino_board_id": "ftSwarmRC"
+      "arduino_board_id": "ftSwarmRC",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "ftswarmrs": {
       "name": "ftSwarmRS",
@@ -10495,7 +10716,11 @@
       },
       "buildable": true,
       "arduino_variant": "ftswarmrs",
-      "arduino_board_id": "ftSwarmRS"
+      "arduino_board_id": "ftSwarmRS",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "ftswarmxl": {
       "name": "Elektrofuzzis ftSwarmXL",
@@ -10556,7 +10781,11 @@
       },
       "buildable": true,
       "arduino_variant": "ftswarmxl",
-      "arduino_board_id": "ftSwarmXL"
+      "arduino_board_id": "ftSwarmXL",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "geekble_esp32c3": {
       "name": "Geekble Mini ESP32-C3",
@@ -10663,7 +10892,11 @@
       "buildable": true,
       "arduino_variant": "Geekble_Nano_ESP32S3",
       "cdc_on_boot": true,
-      "arduino_board_id": "Geekble_Nano_ESP32S3"
+      "arduino_board_id": "Geekble_Nano_ESP32S3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "gen4iod": {
       "name": "4D Systems gen4 IoD Range",
@@ -10814,7 +11047,11 @@
       },
       "buildable": true,
       "arduino_variant": "heltec_capsule_sensor_v3",
-      "arduino_board_id": "heltec_capsule_sensor_V3"
+      "arduino_board_id": "heltec_capsule_sensor_V3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "heltec_ht_de01": {
       "name": "Heltec E-Ink Driver",
@@ -10878,7 +11115,11 @@
       "arduino_board_id": "heltec_ht_de01",
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "heltec_ht_de01",
-      "arduino_define": "ARDUINO_HT_DE01"
+      "arduino_define": "ARDUINO_HT_DE01",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "heltec_vision_master_e213": {
       "name": "Heltec Vision Master E213",
@@ -10940,7 +11181,11 @@
       "buildable": true,
       "arduino_variant": "heltec_vision_master_e_213",
       "cdc_on_boot": true,
-      "arduino_board_id": "heltec_vision_master_e_213"
+      "arduino_board_id": "heltec_vision_master_e_213",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "heltec_vision_master_e290": {
       "name": "Heltec Vision Master E290",
@@ -11002,7 +11247,11 @@
       "buildable": true,
       "arduino_variant": "heltec_vision_master_e290",
       "cdc_on_boot": true,
-      "arduino_board_id": "heltec_vision_master_e290"
+      "arduino_board_id": "heltec_vision_master_e290",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "heltec_vision_master_t190": {
       "name": "Heltec Vision Master T190",
@@ -11064,7 +11313,11 @@
       "buildable": true,
       "arduino_variant": "heltec_vision_master_t190",
       "cdc_on_boot": true,
-      "arduino_board_id": "heltec_vision_master_t190"
+      "arduino_board_id": "heltec_vision_master_t190",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "heltec_wifi_kit_32": {
       "name": "Heltec WiFi Kit 32",
@@ -11179,7 +11432,11 @@
       },
       "buildable": true,
       "arduino_variant": "heltec_wifi_kit_32_V3",
-      "arduino_board_id": "heltec_wifi_kit_32_V3"
+      "arduino_board_id": "heltec_wifi_kit_32_V3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "heltec_wifi_kit_32_v2": {
       "name": "Heltec WiFi Kit 32 (V2)",
@@ -11437,7 +11694,11 @@
       },
       "buildable": true,
       "arduino_variant": "heltec_wifi_lora_32_V3",
-      "arduino_board_id": "heltec_wifi_lora_32_V3"
+      "arduino_board_id": "heltec_wifi_lora_32_V3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "heltec_wifi_lora_32_V4": {
       "name": "Heltec WiFi LoRa 32 v4",
@@ -11498,7 +11759,11 @@
       },
       "buildable": true,
       "arduino_variant": "heltec_wifi_lora_32_V4",
-      "arduino_board_id": "heltec_wifi_lora_32_V4"
+      "arduino_board_id": "heltec_wifi_lora_32_V4",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "heltec_wireless_bridge": {
       "name": "Heltec Wireless Bridge",
@@ -11657,7 +11922,11 @@
       },
       "buildable": true,
       "arduino_variant": "heltec_wireless_paper",
-      "arduino_board_id": "heltec_wireless_paper"
+      "arduino_board_id": "heltec_wireless_paper",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "heltec_wireless_shell_V3": {
       "name": "Heltec Wireless Shell v3",
@@ -11718,7 +11987,11 @@
       },
       "buildable": true,
       "arduino_variant": "heltec_wireless_shell_v3",
-      "arduino_board_id": "heltec_wireless_shell_V3"
+      "arduino_board_id": "heltec_wireless_shell_V3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "heltec_wireless_stick": {
       "name": "Heltec Wireless Stick",
@@ -11887,7 +12160,11 @@
       },
       "buildable": true,
       "arduino_variant": "heltec_wireless_stick_lite_v3",
-      "arduino_board_id": "heltec_wireless_stick_lite_V3"
+      "arduino_board_id": "heltec_wireless_stick_lite_V3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "heltec_wireless_stick_v3": {
       "name": "Heltec Wireless Stick v3",
@@ -11948,7 +12225,11 @@
       },
       "buildable": true,
       "arduino_variant": "heltec_wireless_stick_v3",
-      "arduino_board_id": "heltec_wireless_stick_V3"
+      "arduino_board_id": "heltec_wireless_stick_V3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "heltec_wireless_tracker": {
       "name": "Heltec Wireless Tracker",
@@ -12010,7 +12291,11 @@
       "buildable": true,
       "arduino_variant": "heltec_wireless_tracker",
       "cdc_on_boot": true,
-      "arduino_board_id": "heltec_wireless_tracker"
+      "arduino_board_id": "heltec_wireless_tracker",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "heltec_wireless_tracker_v2": {
       "name": "Heltec Wireless Tracker(V2)",
@@ -12073,7 +12358,11 @@
       "arduino_board_id": "heltec_wireless_tracker_v2",
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "heltec_wireless_tracker_v2",
-      "arduino_define": "ARDUINO_HELTEC_WIRELESS_TRACKER_V2"
+      "arduino_define": "ARDUINO_HELTEC_WIRELESS_TRACKER_V2",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "honeylemon": {
       "name": "HONEYLemon",
@@ -12299,7 +12588,11 @@
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "huidu_hd_wf2",
       "arduino_define": "ARDUINO_HUIDU_HD_WF2",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "huidu_hd_wf4": {
       "name": "Huidu HD-WF4",
@@ -12363,7 +12656,11 @@
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "huidu_hd_wf4",
       "arduino_define": "ARDUINO_HUIDU_HD_WF4",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "huzzah": {
       "name": "Adafruit HUZZAH ESP8266",
@@ -13277,7 +13574,11 @@
       },
       "buildable": true,
       "arduino_variant": "esp32s3",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "lilygo-t-display": {
       "name": "LilyGo T-Display",
@@ -13392,7 +13693,11 @@
       },
       "buildable": true,
       "arduino_variant": "esp32s3",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "lilygo_t3s3": {
       "name": "LilyGo T3-S3",
@@ -13455,7 +13760,11 @@
       "arduino_board_id": "lilygo_t3s3",
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_define": "ARDUINO_LILYGO_T3_S3",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "lilygo_t_eth_lite": {
       "name": "LilyGo T-ETH-Lite",
@@ -13518,7 +13827,11 @@
       "arduino_board_id": "lilygo_t_eth_lite",
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "lilygo_t_eth_lite",
-      "arduino_define": "ARDUINO_LILYGO_T_ETH_LITE"
+      "arduino_define": "ARDUINO_LILYGO_T_ETH_LITE",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "lilygo_tdeck": {
       "name": "LilyGo T-Deck",
@@ -13581,7 +13894,11 @@
       "arduino_board_id": "lilygo_tdeck",
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "lilygo_tdeck",
-      "arduino_define": "ARDUINO_LILYGO_T_DECK"
+      "arduino_define": "ARDUINO_LILYGO_T_DECK",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "lionbit": {
       "name": "Lion:Bit Dev Board",
@@ -13696,7 +14013,11 @@
       },
       "buildable": true,
       "arduino_variant": "lionbits3",
-      "arduino_board_id": "lionbits3"
+      "arduino_board_id": "lionbits3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "lolin32": {
       "name": "WEMOS LOLIN32",
@@ -14196,7 +14517,11 @@
       "buildable": true,
       "arduino_variant": "lolin_s3",
       "cdc_on_boot": true,
-      "arduino_board_id": "lolin_s3"
+      "arduino_board_id": "lolin_s3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "lolin_s3_mini": {
       "name": "WEMOS LOLIN S3 Mini",
@@ -14257,7 +14582,11 @@
       },
       "buildable": true,
       "arduino_variant": "lolin_s3_mini",
-      "arduino_board_id": "lolin_s3_mini"
+      "arduino_board_id": "lolin_s3_mini",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "lolin_s3_mini_pro": {
       "name": "LOLIN S3 Mini Pro",
@@ -14320,7 +14649,11 @@
       "arduino_board_id": "lolin_s3_mini_pro",
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "lolin_s3_mini_pro",
-      "arduino_define": "ARDUINO_LOLIN_S3_MINI_PRO"
+      "arduino_define": "ARDUINO_LOLIN_S3_MINI_PRO",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "lolin_s3_pro": {
       "name": "WEMOS LOLIN S3 PRO",
@@ -14381,7 +14714,11 @@
       },
       "buildable": true,
       "arduino_variant": "lolin_s3_pro",
-      "arduino_board_id": "lolin_s3_pro"
+      "arduino_board_id": "lolin_s3_pro",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "lopy": {
       "name": "Pycom LoPy",
@@ -14604,7 +14941,11 @@
       },
       "buildable": true,
       "arduino_variant": "m5stack_atoms3",
-      "arduino_board_id": "m5stack_atoms3"
+      "arduino_board_id": "m5stack_atoms3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "m5stack-capsule": {
       "name": "M5Stack Capsule",
@@ -14666,7 +15007,11 @@
       "buildable": true,
       "arduino_variant": "m5stack_capsule",
       "cdc_on_boot": true,
-      "arduino_board_id": "m5stack_capsule"
+      "arduino_board_id": "m5stack_capsule",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "m5stack-core-esp32": {
       "name": "M5Stack Core ESP32",
@@ -14889,7 +15234,11 @@
       "buildable": true,
       "arduino_variant": "m5stack_cores3",
       "cdc_on_boot": true,
-      "arduino_board_id": "m5stack_cores3"
+      "arduino_board_id": "m5stack_cores3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "m5stack-dial": {
       "name": "M5Stack Dial",
@@ -14951,7 +15300,11 @@
       "buildable": true,
       "arduino_variant": "m5stack_dial",
       "cdc_on_boot": true,
-      "arduino_board_id": "m5stack_dial"
+      "arduino_board_id": "m5stack_dial",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "m5stack-dinmeter": {
       "name": "M5Stack DinMeter",
@@ -15013,7 +15366,11 @@
       "buildable": true,
       "arduino_variant": "m5stack_dinmeter",
       "cdc_on_boot": true,
-      "arduino_board_id": "m5stack_dinmeter"
+      "arduino_board_id": "m5stack_dinmeter",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "m5stack-fire": {
       "name": "M5Stack FIRE",
@@ -15385,7 +15742,11 @@
       },
       "buildable": true,
       "arduino_variant": "m5stack_stamp_s3",
-      "arduino_board_id": "m5stack_stamp_s3"
+      "arduino_board_id": "m5stack_stamp_s3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "m5stack-station": {
       "name": "M5Stack Station",
@@ -15717,7 +16078,11 @@
       "buildable": true,
       "arduino_variant": "m5stack_unit_cams3",
       "cdc_on_boot": true,
-      "arduino_board_id": "m5stack_unit_cams3"
+      "arduino_board_id": "m5stack_unit_cams3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "m5stack_tab5": {
       "name": "M5Tab5",
@@ -16122,7 +16487,11 @@
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "mannanauta",
       "arduino_define": "ARDUINO_MANNANAUTA",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "mant1s": {
       "name": "Silicognition ManT1S",
@@ -16735,7 +17104,11 @@
       },
       "buildable": true,
       "arduino_variant": "motorgo_mini_1",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "namino_arancio": {
       "name": "Namino Arancio",
@@ -16797,7 +17170,11 @@
       "buildable": true,
       "arduino_variant": "namino_arancio",
       "cdc_on_boot": true,
-      "arduino_board_id": "namino_arancio"
+      "arduino_board_id": "namino_arancio",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "namino_bianco": {
       "name": "Namino Bianco",
@@ -16861,7 +17238,11 @@
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "namino_bianco",
       "arduino_define": "ARDUINO_NAMINO_BIANCO",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "namino_rosso": {
       "name": "Namino Rosso",
@@ -16923,7 +17304,11 @@
       "buildable": true,
       "arduino_variant": "namino_rosso",
       "cdc_on_boot": true,
-      "arduino_board_id": "namino_rosso"
+      "arduino_board_id": "namino_rosso",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "nano32": {
       "name": "MakerAsia Nano32",
@@ -17039,7 +17424,11 @@
       "buildable": true,
       "arduino_variant": "Nebula_S3",
       "cdc_on_boot": true,
-      "arduino_board_id": "nebulas3"
+      "arduino_board_id": "nebulas3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "nina_w10": {
       "name": "u-blox NINA-W10 series",
@@ -17411,7 +17800,11 @@
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "nologo_esp32s3_pico",
       "arduino_define": "ARDUINO_NOLOGO_ESP32S3_PICO",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "nora_w10": {
       "name": "u-blox NORA-W10 series (ESP32-S3)",
@@ -17474,7 +17867,11 @@
       "arduino_board_id": "nora_w10",
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "nora_w10",
-      "arduino_define": "ARDUINO_UBLOX_NORA_W10"
+      "arduino_define": "ARDUINO_UBLOX_NORA_W10",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "nscreen-32": {
       "name": "YeaCreate NSCREEN-32",
@@ -17789,7 +18186,11 @@
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "ozobot_drvkit",
       "arduino_define": "ARDUINO_OZOBOT_DRVKIT",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "pandabyte_x32": {
       "name": "PandaByte x32 - ESP32",
@@ -18060,7 +18461,11 @@
       "arduino_board_id": "pandabyte_xs3",
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "pandabyte_xs3",
-      "arduino_define": "ARDUINO_PANDABYTE_XS3"
+      "arduino_define": "ARDUINO_PANDABYTE_XS3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "pcbcupid_cypher": {
       "name": "Pcbcupid Cypher",
@@ -18123,7 +18528,11 @@
       "arduino_board_id": "pcbcupid_cypher",
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "pcbcupid_cypher",
-      "arduino_define": "ARDUINO_PCBCUPID_CYPHER"
+      "arduino_define": "ARDUINO_PCBCUPID_CYPHER",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "pcbcupid_glyph_c3": {
       "name": "Pcbcupid GLYPH C3",
@@ -18392,7 +18801,11 @@
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "pcbcupid_glyph_s3",
       "arduino_define": "ARDUINO_PCBCUPID_GLYPH_S3",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "pcbcupid_glyph_s3_psram": {
       "name": "Pcbcupid GLYPH S3 PSRAM",
@@ -18456,7 +18869,11 @@
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "pcbcupid_glyph_s3_psram",
       "arduino_define": "ARDUINO_PCBCUPID_GLYPH_S3_PSRAM",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "pcbcupid_s3_lucid": {
       "name": "Pcbcupid GLYPH S3 Lucid",
@@ -18520,7 +18937,11 @@
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "pcbcupid_s3_lucid",
       "arduino_define": "ARDUINO_PCBCUPID_GLYPH_S3_LUCID",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "phoenix_v1": {
       "name": "Phoenix 1.0",
@@ -18979,7 +19400,11 @@
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "raiden_s01",
       "arduino_define": "ARDUINO_RAIDEN_S01",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "rakwireless_rak3112": {
       "name": "RAKwireless RAK3112",
@@ -19043,7 +19468,11 @@
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "rakwireless_rak3112",
       "arduino_define": "ARDUINO_RAKWIRELESS_RAK3112",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "redpill_esp32s3": {
       "name": "Munich Labs RedPill ESP32-S3",
@@ -19105,7 +19534,11 @@
       "buildable": true,
       "arduino_variant": "redpill_esp32s3",
       "cdc_on_boot": true,
-      "arduino_board_id": "redpill_esp32s3"
+      "arduino_board_id": "redpill_esp32s3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "roboheart_hercules": {
       "name": "RoboHeart Hercules",
@@ -19313,7 +19746,11 @@
         "scl": 9
       },
       "buildable": true,
-      "arduino_variant": "esp32s3"
+      "arduino_variant": "esp32s3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "s_odi_ultra": {
       "name": "S.ODI Ultra v1",
@@ -19431,7 +19868,11 @@
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "sensebox_eye",
       "arduino_define": "ARDUINO_SENSEBOX_EYE",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "sensebox_mcu_esp32s2": {
       "name": "senseBox MCU-S2 ESP32-S2",
@@ -19668,7 +20109,11 @@
       "arduino_board_id": "soldered_nula_can_esp32s3",
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "soldered_nula_can_esp32s3",
-      "arduino_define": "ARDUINO_SOLDERED_NULA_CAN_ESP32S3"
+      "arduino_define": "ARDUINO_SOLDERED_NULA_CAN_ESP32S3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "soldered_nula_deepsleep_esp32s3": {
       "name": "Soldered NULA DeepSleep ESP32S3",
@@ -19731,7 +20176,11 @@
       "arduino_board_id": "soldered_nula_deepsleep_esp32s3",
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "soldered_nula_deepsleep_esp32s3",
-      "arduino_define": "ARDUINO_NULA_DEEPSLEEP"
+      "arduino_define": "ARDUINO_NULA_DEEPSLEEP",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "soldered_nula_dual_esp32c5": {
       "name": "Soldered NULA Dual ESP32C5",
@@ -20627,7 +21076,11 @@
       },
       "buildable": true,
       "arduino_variant": "sparkfun_esp32s3_thing_plus",
-      "arduino_board_id": "sparkfun_esp32s3_thing_plus"
+      "arduino_board_id": "sparkfun_esp32s3_thing_plus",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "sparkfun_lora_gateway_1-channel": {
       "name": "SparkFun LoRa Gateway 1-Channel",
@@ -20956,7 +21409,11 @@
       "buildable": true,
       "arduino_variant": "tamc_termod_s3",
       "cdc_on_boot": true,
-      "arduino_board_id": "tamc_termod_s3"
+      "arduino_board_id": "tamc_termod_s3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "thing": {
       "name": "SparkFun ESP8266 Thing",
@@ -21253,7 +21710,11 @@
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "lilygo_tlora_pager",
       "arduino_define": "ARDUINO_T_LORA_PAGER",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "trueverit-iot-driver": {
       "name": "Trueverit ESP32 Universal IoT Driver",
@@ -22058,7 +22519,11 @@
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "lilygo_twatch_ultra",
       "arduino_define": "ARDUINO_T_WATCH_S3_ULTRA",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "twatchs3": {
       "name": "LilyGo T-Watch-S3",
@@ -22121,7 +22586,11 @@
       "arduino_board_id": "twatchs3",
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "lilygo_twatch_s3",
-      "arduino_define": "ARDUINO_T_WATCH_S3"
+      "arduino_define": "ARDUINO_T_WATCH_S3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "twinaiot": {
       "name": "Twin AIoT Module",
@@ -22184,7 +22653,11 @@
       "arduino_board_id": "twinaiot",
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "twinaiot",
-      "arduino_define": "ARDUINO_TWIN_AIOT"
+      "arduino_define": "ARDUINO_TWIN_AIOT",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "um_bling": {
       "name": "Unexpected Maker BLING",
@@ -22246,7 +22719,11 @@
       "buildable": true,
       "arduino_variant": "um_bling",
       "cdc_on_boot": true,
-      "arduino_board_id": "um_bling"
+      "arduino_board_id": "um_bling",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "um_edges3_d": {
       "name": "Unexpected Maker EdgeS3[D]",
@@ -22308,7 +22785,11 @@
       "buildable": true,
       "arduino_variant": "um_edges3_d",
       "cdc_on_boot": true,
-      "arduino_board_id": "um_edges3_d"
+      "arduino_board_id": "um_edges3_d",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "um_feathers2": {
       "name": "Unexpected Maker FeatherS2",
@@ -22504,7 +22985,11 @@
       "buildable": true,
       "arduino_variant": "um_feathers3",
       "cdc_on_boot": true,
-      "arduino_board_id": "um_feathers3"
+      "arduino_board_id": "um_feathers3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "um_feathers3neo": {
       "name": "Unexpected Maker FeatherS3 Neo",
@@ -22566,7 +23051,11 @@
       "buildable": true,
       "arduino_variant": "um_feathers3neo",
       "cdc_on_boot": true,
-      "arduino_board_id": "um_feathers3neo"
+      "arduino_board_id": "um_feathers3neo",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "um_nanos3": {
       "name": "Unexpected Maker NanoS3",
@@ -22628,7 +23117,11 @@
       "buildable": true,
       "arduino_variant": "um_nanos3",
       "cdc_on_boot": true,
-      "arduino_board_id": "um_nanos3"
+      "arduino_board_id": "um_nanos3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "um_omgs3": {
       "name": "Unexpected Maker OMGS3",
@@ -22690,7 +23183,11 @@
       "buildable": true,
       "arduino_variant": "um_omgs3",
       "cdc_on_boot": true,
-      "arduino_board_id": "um_omgs3"
+      "arduino_board_id": "um_omgs3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "um_pros3": {
       "name": "Unexpected Maker PROS3",
@@ -22752,7 +23249,11 @@
       "buildable": true,
       "arduino_variant": "um_pros3",
       "cdc_on_boot": true,
-      "arduino_board_id": "um_pros3"
+      "arduino_board_id": "um_pros3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "um_rmp": {
       "name": "Unexpected Maker RMP",
@@ -22880,7 +23381,11 @@
       "buildable": true,
       "arduino_variant": "um_squixl",
       "cdc_on_boot": true,
-      "arduino_board_id": "um_squixl"
+      "arduino_board_id": "um_squixl",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "um_tinyc6": {
       "name": "Unexpected Maker TinyC6",
@@ -23062,7 +23567,11 @@
       "buildable": true,
       "arduino_variant": "um_tinys3",
       "cdc_on_boot": true,
-      "arduino_board_id": "um_tinys3"
+      "arduino_board_id": "um_tinys3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "unphone7": {
       "name": "unPhone 7",
@@ -23177,7 +23686,11 @@
       },
       "buildable": true,
       "arduino_variant": "unphone8",
-      "arduino_board_id": "unphone8"
+      "arduino_board_id": "unphone8",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "unphone9": {
       "name": "unPhone 9",
@@ -23239,7 +23752,11 @@
       "buildable": true,
       "arduino_variant": "unphone9",
       "cdc_on_boot": true,
-      "arduino_board_id": "unphone9"
+      "arduino_board_id": "unphone9",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "upesy_edu_esp32": {
       "name": "uPesy EDU ESP32",
@@ -23441,7 +23958,11 @@
       "buildable": true,
       "arduino_variant": "uPesy_esp32s3_basic",
       "cdc_on_boot": true,
-      "arduino_board_id": "upesy_esp32s3_basic"
+      "arduino_board_id": "upesy_esp32s3_basic",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "upesy_wroom": {
       "name": "uPesy ESP32 Wroom DevKit",
@@ -23865,7 +24386,11 @@
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "walter",
       "arduino_define": "ARDUINO_DPTECHNICS_WALTER",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "watchy": {
       "name": "SQFMI Watchy v2.0",
@@ -24135,7 +24660,11 @@
       },
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_lcd_146",
-      "arduino_board_id": "waveshare_esp32_s3_lcd_146"
+      "arduino_board_id": "waveshare_esp32_s3_lcd_146",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_lcd_147": {
       "name": "Waveshare ESP32-S3-LCD-1.47",
@@ -24196,7 +24725,11 @@
       },
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_lcd_147",
-      "arduino_board_id": "waveshare_esp32_s3_lcd_147"
+      "arduino_board_id": "waveshare_esp32_s3_lcd_147",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_lcd_169": {
       "name": "Waveshare ESP32-S3-LCD-1.69",
@@ -24257,7 +24790,11 @@
       },
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_lcd_169",
-      "arduino_board_id": "waveshare_esp32_s3_lcd_169"
+      "arduino_board_id": "waveshare_esp32_s3_lcd_169",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_lcd_185": {
       "name": "Waveshare ESP32-S3-LCD-1.85",
@@ -24318,7 +24855,11 @@
       },
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_lcd_185",
-      "arduino_board_id": "waveshare_esp32_s3_lcd_185"
+      "arduino_board_id": "waveshare_esp32_s3_lcd_185",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_matrix": {
       "name": "Waveshare ESP32-S3-Matrix",
@@ -24379,7 +24920,11 @@
       },
       "buildable": true,
       "arduino_variant": "ws_esp32_s3_matrix",
-      "arduino_board_id": "ws_esp32_s3_matrix"
+      "arduino_board_id": "ws_esp32_s3_matrix",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_relay_6ch": {
       "name": "Waveshare ESP32-S3-Relay-6CH",
@@ -24440,7 +24985,11 @@
       },
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_relay_6ch",
-      "arduino_board_id": "waveshare_esp32_s3_relay_6ch"
+      "arduino_board_id": "waveshare_esp32_s3_relay_6ch",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_rgb_matrix": {
       "name": "Waveshare ESP32-S3-RGB-Matrix",
@@ -24502,7 +25051,11 @@
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_rgb_matrix",
       "cdc_on_boot": true,
-      "arduino_board_id": "waveshare_esp32_s3_rgb_matrix"
+      "arduino_board_id": "waveshare_esp32_s3_rgb_matrix",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_touch_amoled_143": {
       "name": "Waveshare ESP32-S3-Touch-AMOLED-1.43",
@@ -24563,7 +25116,11 @@
       },
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_touch_amoled_143",
-      "arduino_board_id": "waveshare_esp32_s3_touch_amoled_143"
+      "arduino_board_id": "waveshare_esp32_s3_touch_amoled_143",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_touch_amoled_164": {
       "name": "Waveshare ESP32-S3-Touch-AMOLED-1.64",
@@ -24624,7 +25181,11 @@
       },
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_touch_amoled_164",
-      "arduino_board_id": "waveshare_esp32_s3_touch_amoled_164"
+      "arduino_board_id": "waveshare_esp32_s3_touch_amoled_164",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_touch_amoled_18": {
       "name": "Waveshare ESP32-S3-Touch-AMOLED-1.8",
@@ -24685,7 +25246,11 @@
       },
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_touch_amoled_18",
-      "arduino_board_id": "waveshare_esp32_s3_touch_amoled_18"
+      "arduino_board_id": "waveshare_esp32_s3_touch_amoled_18",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_touch_amoled_191": {
       "name": "Waveshare ESP32-S3-Touch-AMOLED-1.91",
@@ -24746,7 +25311,11 @@
       },
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_touch_amoled_191",
-      "arduino_board_id": "waveshare_esp32_s3_touch_amoled_191"
+      "arduino_board_id": "waveshare_esp32_s3_touch_amoled_191",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_touch_amoled_206": {
       "name": "Waveshare ESP32-S3-Touch-AMOLED-2.06",
@@ -24807,7 +25376,11 @@
       },
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_touch_amoled_206",
-      "arduino_board_id": "waveshare_esp32_s3_touch_amoled_206"
+      "arduino_board_id": "waveshare_esp32_s3_touch_amoled_206",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_touch_amoled_241": {
       "name": "Waveshare ESP32-S3-Touch-AMOLED-2.41",
@@ -24868,7 +25441,11 @@
       },
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_touch_amoled_241",
-      "arduino_board_id": "waveshare_esp32_s3_touch_amoled_241"
+      "arduino_board_id": "waveshare_esp32_s3_touch_amoled_241",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_touch_lcd_146": {
       "name": "Waveshare ESP32-S3-Touch-LCD-1.46",
@@ -24929,7 +25506,11 @@
       },
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_touch_lcd_146",
-      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_146"
+      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_146",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_touch_lcd_169": {
       "name": "Waveshare ESP32-S3-Touch-LCD-1.69",
@@ -24990,7 +25571,11 @@
       },
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_touch_lcd_169",
-      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_169"
+      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_169",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_touch_lcd_185": {
       "name": "Waveshare ESP32-S3-Touch-LCD-1.85",
@@ -25051,7 +25636,11 @@
       },
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_touch_lcd_185",
-      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_185"
+      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_185",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_touch_lcd_185_box": {
       "name": "Waveshare ESP32-S3-Touch-LCD-1.85-BOX",
@@ -25112,7 +25701,11 @@
       },
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_touch_lcd_185_box",
-      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_185_box"
+      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_185_box",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_touch_lcd_21": {
       "name": "Waveshare ESP32-S3-Touch-LCD-2.1",
@@ -25173,7 +25766,11 @@
       },
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_touch_lcd_21",
-      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_21"
+      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_21",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_touch_lcd_28": {
       "name": "Waveshare ESP32-S3-Touch-LCD-2.8",
@@ -25234,7 +25831,11 @@
       },
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_touch_lcd_28",
-      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_28"
+      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_28",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_touch_lcd_4": {
       "name": "Waveshare ESP32-S3-Touch-LCD-4",
@@ -25295,7 +25896,11 @@
       },
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_touch_lcd_4",
-      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_4"
+      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_4",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_touch_lcd_43": {
       "name": "Waveshare ESP32-S3-Touch-LCD-4.3",
@@ -25356,7 +25961,11 @@
       },
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_touch_lcd_43",
-      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_43"
+      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_43",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_touch_lcd_43B": {
       "name": "Waveshare ESP32-S3-Touch-LCD-4.3B",
@@ -25417,7 +26026,11 @@
       },
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_touch_lcd_43b",
-      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_43B"
+      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_43B",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_touch_lcd_43C": {
       "name": "Waveshare ESP32-S3-Touch-LCD-4.3C",
@@ -25479,7 +26092,11 @@
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_touch_lcd_43c",
       "cdc_on_boot": true,
-      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_43C"
+      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_43C",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_touch_lcd_5": {
       "name": "Waveshare ESP32-S3-Touch-LCD-5",
@@ -25540,7 +26157,11 @@
       },
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_touch_lcd_5",
-      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_5"
+      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_5",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_touch_lcd_5B": {
       "name": "Waveshare ESP32-S3-Touch-LCD-5B",
@@ -25601,7 +26222,11 @@
       },
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_touch_lcd_5b",
-      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_5B"
+      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_5B",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_touch_lcd_7": {
       "name": "Waveshare ESP32-S3-Touch-LCD-7",
@@ -25662,7 +26287,11 @@
       },
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_touch_lcd_7",
-      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_7"
+      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_7",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_touch_lcd_7c": {
       "name": "Waveshare ESP32-S3-Touch-LCD-7C-BOX",
@@ -25724,7 +26353,11 @@
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_touch_lcd_7c",
       "cdc_on_boot": true,
-      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_7c"
+      "arduino_board_id": "waveshare_esp32_s3_touch_lcd_7c",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32_s3_zero": {
       "name": "Waveshare ESP32-S3-Zero",
@@ -25786,7 +26419,11 @@
       "buildable": true,
       "arduino_variant": "waveshare_esp32_s3_zero",
       "cdc_on_boot": true,
-      "arduino_board_id": "waveshare_esp32_s3_zero"
+      "arduino_board_id": "waveshare_esp32_s3_zero",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_esp32c3_zero": {
       "name": "Waveshare ESP32-C3-Zero",
@@ -25891,7 +26528,11 @@
       "buildable": true,
       "arduino_variant": "waveshare_esp32s3_touch_lcd_128",
       "cdc_on_boot": true,
-      "arduino_board_id": "waveshare_esp32s3_touch_lcd_128"
+      "arduino_board_id": "waveshare_esp32s3_touch_lcd_128",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "waveshare_p4_poe_eth": {
       "name": "Waveshare ESP32-P4-POE-ETH",
@@ -26557,7 +27198,11 @@
       },
       "buildable": true,
       "arduino_variant": "wifiduino32s3",
-      "arduino_board_id": "wifiduino32s3"
+      "arduino_board_id": "wifiduino32s3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "wifinfo": {
       "name": "WifInfo",
@@ -26837,7 +27482,11 @@
       "pio_board": "esp32-s3-devkitc-1",
       "arduino_variant": "wt32-sc01-plus",
       "arduino_define": "ARDUINO_WT32_SC01_PLUS",
-      "cdc_on_boot": true
+      "cdc_on_boot": true,
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "wt9932c3_tiny": {
       "name": "Wireless-Tag WT9932C3-TINY",
@@ -27372,7 +28021,11 @@
       },
       "buildable": true,
       "arduino_variant": "yb_esp32s3_amp",
-      "arduino_board_id": "yb_esp32s3_amp"
+      "arduino_board_id": "yb_esp32s3_amp",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "yb_esp32s3_amp_v2": {
       "name": "YelloByte YB-ESP32-S3-AMP (v2)",
@@ -27433,7 +28086,11 @@
       },
       "buildable": true,
       "arduino_variant": "yb_esp32s3_amp_v2",
-      "arduino_board_id": "yb_esp32s3_amp_v2"
+      "arduino_board_id": "yb_esp32s3_amp_v2",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "yb_esp32s3_amp_v3": {
       "name": "YelloByte YB-ESP32-S3-AMP (v3)",
@@ -27495,7 +28152,11 @@
       "buildable": true,
       "arduino_variant": "yb_esp32s3_amp_v3",
       "cdc_on_boot": true,
-      "arduino_board_id": "yb_esp32s3_amp_v3"
+      "arduino_board_id": "yb_esp32s3_amp_v3",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "yb_esp32s3_dac": {
       "name": "YelloByte YB-ESP32-S3-DAC",
@@ -27556,7 +28217,11 @@
       },
       "buildable": true,
       "arduino_variant": "yb_esp32s3_dac",
-      "arduino_board_id": "yb_esp32s3_dac"
+      "arduino_board_id": "yb_esp32s3_dac",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "yb_esp32s3_drv": {
       "name": "YelloByte YB-ESP32-S3-DRV",
@@ -27618,7 +28283,11 @@
       "buildable": true,
       "arduino_variant": "yb_esp32s3_drv",
       "cdc_on_boot": true,
-      "arduino_board_id": "yb_esp32s3_drv"
+      "arduino_board_id": "yb_esp32s3_drv",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "yb_esp32s3_eth": {
       "name": "YelloByte YB-ESP32-S3-ETH",
@@ -27679,7 +28348,11 @@
       },
       "buildable": true,
       "arduino_variant": "yb_esp32s3_eth",
-      "arduino_board_id": "yb_esp32s3_eth"
+      "arduino_board_id": "yb_esp32s3_eth",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "yb_esp32s3_rs485": {
       "name": "YelloByte YB-ESP32-S3-RS485",
@@ -27740,7 +28413,11 @@
       },
       "buildable": true,
       "arduino_variant": "yb_esp32s3_rs485",
-      "arduino_board_id": "yb_esp32s3_rs485"
+      "arduino_board_id": "yb_esp32s3_rs485",
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     }
   },
   "partition_rules": {
@@ -29033,7 +29710,11 @@
       "default_i2c": {
         "sda": 8,
         "scl": 9
-      }
+      },
+      "uart0_reserved_gpio": [
+        43,
+        44
+      ]
     },
     "ESP32-C3": {
       "chipFamily": "ESP32-C3",
