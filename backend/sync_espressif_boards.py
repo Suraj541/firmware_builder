@@ -22,6 +22,7 @@ USAGE
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import re
 import sys
@@ -77,6 +78,7 @@ CHIP_FAMILIES: Dict[str, Dict[str, Any]] = {
         "blocked_strapping_gpio": [0, 2, 12, 15],
         "default_i2c": {"sda": 21, "scl": 22},
         "flash_reserved_gpio": [6, 7, 8, 9, 10, 11],
+        "uart0_gpio": [1, 3],
     },
     "ESP32-S2": {
         "chipFamily": "ESP32-S2",
@@ -88,6 +90,7 @@ CHIP_FAMILIES: Dict[str, Dict[str, Any]] = {
         "blocked_strapping_gpio": [0, 45, 46],
         "default_i2c": {"sda": 8, "scl": 9},
         "flash_reserved_gpio": [26, 27, 28, 29, 30, 31, 32],
+        "uart0_gpio": [43, 44],
     },
     "ESP32-S3": {
         "chipFamily": "ESP32-S3",
@@ -99,6 +102,7 @@ CHIP_FAMILIES: Dict[str, Dict[str, Any]] = {
         "blocked_strapping_gpio": [0, 3, 45, 46],
         "default_i2c": {"sda": 8, "scl": 9},
         "flash_reserved_gpio": [26, 27, 28, 29, 30, 31, 32],
+        "uart0_gpio": [43, 44],
     },
     "ESP32-C3": {
         "chipFamily": "ESP32-C3",
@@ -446,6 +450,19 @@ def scan_pio_boards(
         cdc_on_boot = bool(prev.get("cdc_on_boot")) or _detect_cdc_on_boot(manifest, family)
 
         has_curated = bool(prev.get("built_in_pins"))
+        uart0_pins = sorted(caps.get("uart0_gpio", []))
+        base_safe = (
+            list(prev["safe_gpio"])
+            if has_curated and prev.get("safe_gpio")
+            else caps["safe_gpio"]
+        )
+        safe_gpio = sorted(p for p in base_safe if p not in set(uart0_pins))
+        built_in = copy.deepcopy(prev.get("built_in_pins")) if isinstance(prev.get("built_in_pins"), dict) else {}
+        if board_id in ("seeed_xiao_esp32s3", "xiao_esp32s3_plus"):
+            if 41 not in safe_gpio:
+                safe_gpio = sorted(set(safe_gpio) | {41})
+            built_in.setdefault("lora_cs", 41)
+            built_in.setdefault("lora", {"cs": 41, "dio1": 39, "rst": 42, "busy": 40})
         entry: Dict[str, Any] = {
             "name": display_name,
             "vendor": vendor,
@@ -454,10 +471,12 @@ def scan_pio_boards(
             "framework": "arduino",
             "chip_family": family,
             "flash_size_mb": flash_mb,
-            "safe_gpio": list(prev["safe_gpio"]) if has_curated and prev.get("safe_gpio") else sorted(caps["safe_gpio"]),
+            "safe_gpio": safe_gpio,
             "input_only_gpio": list(prev["input_only_gpio"]) if has_curated and prev.get("input_only_gpio") is not None else sorted(caps["input_only_gpio"]),
             "blocked_strapping_gpio": list(prev["blocked_strapping_gpio"]) if has_curated and prev.get("blocked_strapping_gpio") is not None else sorted(caps["blocked_strapping_gpio"]),
             "flash_reserved_gpio": list(prev["flash_reserved_gpio"]) if has_curated and prev.get("flash_reserved_gpio") is not None else sorted(caps.get("flash_reserved_gpio", [])),
+            "uart0_reserved_gpio": uart0_pins,
+            "uart0_gpio": uart0_pins,
             "default_i2c": prev["default_i2c"] if has_curated and prev.get("default_i2c") else caps["default_i2c"],
             "buildable": supports_arduino,
         }
@@ -465,8 +484,8 @@ def scan_pio_boards(
             entry["arduino_variant"] = variant
         if cdc_on_boot:
             entry["cdc_on_boot"] = True
-        if prev.get("built_in_pins"):
-            entry["built_in_pins"] = prev["built_in_pins"]
+        if built_in:
+            entry["built_in_pins"] = built_in
         idx_name = _CURATED_INDEX_HINTS.get(board_id) or prev.get("espressif_index_name")
         if idx_name:
             entry["espressif_index_name"] = idx_name
@@ -603,11 +622,14 @@ def parse_arduino_boards_txt(
         i2c = _read_variant_i2c(variant, caps)
 
         # Preserve safe GPIO superset including documented variant I2C pins when non-strapping.
-        safe_pins = set(caps["safe_gpio"])
-        forbidden = set(caps.get("blocked_strapping_gpio", [])) | set(caps.get("flash_reserved_gpio", [])) | set(caps.get("input_only_gpio", []))
+        uart0_pins = set(caps.get("uart0_gpio", []))
+        safe_pins = set(caps["safe_gpio"]) - uart0_pins
+        forbidden = set(caps.get("blocked_strapping_gpio", [])) | set(caps.get("flash_reserved_gpio", [])) | set(caps.get("input_only_gpio", [])) | uart0_pins
         for pin in i2c.values():
             if pin not in forbidden:
                 safe_pins.add(pin)
+        if board_id in ("seeed_xiao_esp32s3", "xiao_esp32s3_plus"):
+            safe_pins.add(41)
 
         entry: Dict[str, Any] = {
             "name": display_name,
@@ -621,10 +643,17 @@ def parse_arduino_boards_txt(
             "input_only_gpio": sorted(caps["input_only_gpio"]),
             "blocked_strapping_gpio": sorted(caps["blocked_strapping_gpio"]),
             "flash_reserved_gpio": sorted(caps.get("flash_reserved_gpio", [])),
+            "uart0_reserved_gpio": sorted(uart0_pins),
+            "uart0_gpio": sorted(uart0_pins),
             "default_i2c": i2c,
             "buildable": base_pio_board is not None,
             "arduino_board_id": slug,
         }
+        if board_id in ("seeed_xiao_esp32s3", "xiao_esp32s3_plus"):
+            entry["built_in_pins"] = {
+                "lora_cs": 41,
+                "lora": {"cs": 41, "dio1": 39, "rst": 42, "busy": 40},
+            }
         if base_pio_board:
             entry["pio_board"] = base_pio_board
         if variant:
@@ -652,6 +681,8 @@ def build_chip_families() -> Dict[str, Any]:
             "input_only_gpio": sorted(caps["input_only_gpio"]),
             "blocked_strapping_gpio": sorted(caps["blocked_strapping_gpio"]),
             "flash_reserved_gpio": sorted(caps.get("flash_reserved_gpio", [])),
+            "uart0_reserved_gpio": sorted(caps.get("uart0_gpio", [])),
+            "uart0_gpio": sorted(caps.get("uart0_gpio", [])),
             "default_i2c": caps["default_i2c"],
         }
     return out
@@ -721,6 +752,7 @@ def build_catalog(
                 "input_only_gpio": sorted(caps["input_only_gpio"]),
                 "blocked_strapping_gpio": sorted(caps["blocked_strapping_gpio"]),
                 "flash_reserved_gpio": sorted(caps.get("flash_reserved_gpio", [])),
+                "uart0_gpio": sorted(caps.get("uart0_gpio", [])),
                 "default_i2c": caps["default_i2c"],
                 "buildable": bool(entry.get("buildable", False)),
                 "espressif_index_name": entry.get("index_name"),
