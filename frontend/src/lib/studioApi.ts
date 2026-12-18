@@ -2,7 +2,10 @@
 
 import type { AiSettings } from "@/lib/aiSettings";
 import { validateSettings } from "@/lib/aiSettings";
+import { extractBackendError } from "@/lib/backendErrors";
 import { API_ORIGIN } from "@/lib/useBuild";
+
+export { extractBackendError };
 
 export type StudioStageId =
   | "discover"
@@ -135,7 +138,7 @@ export interface AiDiscoverMergePayload {
   board_id: string;
   requested_functions: string[];
   features: string[];
-  config: Record<string, string | number | boolean>;
+  config: Record<string, string | number | boolean | null>;
   custom_rule_prompt?: string;
 }
 
@@ -143,7 +146,7 @@ export interface AiForgeModulePayload {
   board_id: string;
   requested_function: string;
   features: string[];
-  config: Record<string, string | number | boolean>;
+  config: Record<string, string | number | boolean | null>;
   custom_rule_prompt?: string;
   max_retries?: number;
 }
@@ -201,7 +204,7 @@ export interface MergeSelectedFunctionsPayload {
   board_id: string;
   selected_functions: SplitFunctionItem[];
   features: string[];
-  config: Record<string, string | number | boolean>;
+  config: Record<string, string | number | boolean | null>;
   custom_rule_prompt?: string;
   max_retries?: number;
 }
@@ -273,12 +276,30 @@ export async function searchM5Burner(
 }
 
 export interface StreamCallbacks {
+  onJobId?: (jobId: string) => void;
   onStage?: (stage: BackendStage & { stage: number }) => void;
   onDiscovery?: (references: M5BurnerItem[]) => void;
   onSynthesis?: (data: { features: string[]; partition: string }) => void;
   onForgeModule?: (data: ForgeLiveInfo) => void;
   onForgeHeal?: (data: { attempt: number; note: string; slug: string }) => void;
   onUartLine?: (line: string) => void;
+}
+
+export async function cancelBuildJob(jobId: string): Promise<{ cancelled: boolean }> {
+  const trimmed = jobId.trim();
+  if (!trimmed) return { cancelled: false };
+  try {
+    const res = await fetch(
+      `${API_ORIGIN}/api/build/${encodeURIComponent(trimmed)}/cancel`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      },
+    );
+    return { cancelled: res.ok };
+  } catch {
+    return { cancelled: false };
+  }
 }
 
 async function _streamPipeline(
@@ -299,23 +320,40 @@ async function _streamPipeline(
     signal,
   });
 
+  const headerJobId = res.headers.get("x-job-id");
+  if (headerJobId && headerJobId.trim()) {
+    callbacks.onJobId?.(headerJobId.trim());
+  }
+
   if (!res.ok) {
     const errBody = await res.json().catch(() => null);
     throw new Error(
-      extractBackendError(errBody?.detail ?? errBody, errBody?.missing_fields) ??
-        `HTTP ${res.status}`,
+      extractBackendError(
+        errBody?.detail ?? errBody,
+        errBody?.missing_fields,
+        errBody?.invalid_fields ?? errBody?.fields,
+      ) ?? `HTTP ${res.status}`,
     );
   }
 
   const contentType = res.headers.get("content-type") ?? "";
   if (contentType.includes("application/json") || !res.body) {
-    return (await res.json()) as DiscoverMergeResult;
+    const jsonRes = (await res.json()) as DiscoverMergeResult;
+    if (jsonRes?.job_id) callbacks.onJobId?.(jsonRes.job_id);
+    return jsonRes;
   }
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   let finalResult: DiscoverMergeResult | null = null;
+
+  const emitChunkLines = (raw: unknown) => {
+    if (typeof raw !== "string") return;
+    for (const ln of raw.split(/\r?\n/)) {
+      if (ln.trim().length > 0) callbacks.onUartLine?.(ln.replace(/\r$/, ""));
+    }
+  };
 
   const handleLine = (line: string) => {
     const trimmed = line.trim();
@@ -325,6 +363,9 @@ async function _streamPipeline(
       event = JSON.parse(trimmed) as Record<string, unknown>;
     } catch {
       return;
+    }
+    if (typeof event.job_id === "string" && event.job_id.trim()) {
+      callbacks.onJobId?.(event.job_id.trim());
     }
     const kind = event.type;
     if (kind === "stage") {
@@ -351,15 +392,33 @@ async function _streamPipeline(
         note: String(event.note ?? ""),
         slug: String(event.slug ?? ""),
       });
-    } else if (kind === "uart") {
-      if (typeof event.line === "string") callbacks.onUartLine?.(event.line);
+    } else if (
+      kind === "uart" ||
+      kind === "stdout" ||
+      kind === "pio_stdout" ||
+      kind === "pio" ||
+      kind === "log" ||
+      kind === "compile_log"
+    ) {
+      emitChunkLines(event.line);
+      emitChunkLines(event.text);
+      emitChunkLines(event.stdout);
+      emitChunkLines(event.chunk);
+      emitChunkLines(event.message);
+      if (Array.isArray(event.lines)) {
+        for (const item of event.lines) emitChunkLines(item);
+      }
     } else if (kind === "error") {
       const msg =
-        extractBackendError(event.detail ?? event, event.missing_fields) ??
-        "AI pipeline failed";
+        extractBackendError(
+          event.detail ?? event,
+          event.missing_fields,
+          event.invalid_fields ?? event.fields,
+        ) ?? "AI pipeline failed";
       throw new Error(msg);
     } else if (kind === "complete") {
       finalResult = event.payload as DiscoverMergeResult;
+      if (finalResult?.job_id) callbacks.onJobId?.(finalResult.job_id);
     }
   };
 
@@ -476,65 +535,6 @@ export async function saveCustomModule(
     throw new Error(extractBackendError(body?.detail) ?? `HTTP ${res.status}`);
   }
   return body;
-}
-
-function extractBackendError(
-  detail: unknown,
-  extraMissingFields?: unknown,
-): string | null {
-  const formatMissing = (list: unknown[]): string =>
-    `Missing required config fields: ${list.map(String).join(", ")}`;
-
-  if (!detail && Array.isArray(extraMissingFields) && extraMissingFields.length) {
-    return formatMissing(extraMissingFields);
-  }
-  if (!detail) return null;
-  if (typeof detail === "string") {
-    if (
-      Array.isArray(extraMissingFields) &&
-      extraMissingFields.length &&
-      !detail.toLowerCase().includes("missing required")
-    ) {
-      return `${detail}\n${formatMissing(extraMissingFields)}`;
-    }
-    return detail;
-  }
-  if (Array.isArray(detail)) {
-    return detail
-      .map((item) =>
-        typeof item?.msg === "string" ? item.msg : JSON.stringify(item),
-      )
-      .join("\n");
-  }
-  if (typeof detail === "object") {
-    const d = detail as Record<string, unknown>;
-    const parts: string[] = [];
-    if (typeof d.detail === "string") parts.push(d.detail);
-    else if (typeof d.error === "string") parts.push(d.error);
-
-    const missing = Array.isArray(d.missing_fields)
-      ? d.missing_fields
-      : Array.isArray(extraMissingFields)
-        ? extraMissingFields
-        : Array.isArray(d.missing)
-          ? d.missing
-          : null;
-    if (missing && missing.length) {
-      const text = formatMissing(missing);
-      if (!parts.some((p) => p.includes(String(missing[0])))) {
-        parts.push(text);
-      }
-    }
-    if (Array.isArray(d.issues) && d.issues.length) {
-      parts.push(d.issues.map((x) => `• ${String(x)}`).join("\n"));
-    }
-    if (typeof d.log_tail === "string" && d.log_tail.trim()) {
-      parts.push(d.log_tail.trim());
-    }
-    if (parts.length) return parts.join("\n");
-    return JSON.stringify(detail);
-  }
-  return null;
 }
 
 export const INITIAL_5_STAGES: BackendStage[] = [
