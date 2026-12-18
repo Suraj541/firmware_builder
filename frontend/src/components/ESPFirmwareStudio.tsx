@@ -4,8 +4,11 @@ import { useMemo, useState } from "react";
 import { detectPinConflicts } from "@/lib/conflicts";
 import {
   ALL_PIN_KEYS,
+  canSharePin,
   featureById,
+  featureCompatibilityError,
   featureForPinKey,
+  isPinConfigKey,
   pinBlockReason,
   pinOptions,
   requiredBy,
@@ -75,6 +78,7 @@ const FEATURE_EST_BYTES: Record<string, number> = {
   espnow_mesh: 34000,
   lora_radio: 48000,
   web_portal: 84000,
+  usb_hid: 18000,
 };
 
 interface OptionalFieldMeta {
@@ -86,18 +90,6 @@ interface OptionalFieldMeta {
 
 const OPTIONAL_HIGHLIGHTS: OptionalFieldMeta[] = [
   {
-    featureId: "ir_remote",
-    key: "ir_tx_pin",
-    label: "IR TX Pin (override)",
-    placeholder: "Auto (built-in or safe GPIO)",
-  },
-  {
-    featureId: "ir_remote",
-    key: "ir_rx_pin",
-    label: "IR RX Pin",
-    placeholder: "Optional demodulator GPIO",
-  },
-  {
     featureId: "lora_radio",
     key: "lora_chip",
     label: "LoRa Radio IC",
@@ -105,15 +97,21 @@ const OPTIONAL_HIGHLIGHTS: OptionalFieldMeta[] = [
   },
   {
     featureId: "lora_radio",
-    key: "lora_freq_mhz",
+    key: "lora_band",
     label: "LoRa Band (MHz)",
     placeholder: "915",
   },
   {
-    featureId: "lora_radio",
-    key: "lora_cs_pin",
-    label: "LoRa CS GPIO",
-    placeholder: "44",
+    featureId: "captive_portal",
+    key: "portal_ssid",
+    label: "Captive Portal SSID",
+    placeholder: "ESP-Studio-Portal",
+  },
+  {
+    featureId: "websocket",
+    key: "ws_port",
+    label: "WebSocket Port",
+    placeholder: "80",
   },
   {
     featureId: "web_portal",
@@ -191,10 +189,21 @@ export function ESPFirmwareStudio({
   );
 
   const requiredConfigKeys = useMemo(() => {
-    const keys = enabledFeatures
-      .flatMap((fid) => featureById(catalog, fid)?.config_fields ?? [])
-      .filter((key) => !ALL_PIN_KEYS.has(key));
-    return [...new Set(keys)];
+    const keys: string[] = [];
+    for (const fid of enabledFeatures) {
+      const feat = featureById(catalog, fid);
+      if (!feat) continue;
+      for (const key of feat.config_fields ?? []) {
+        if (ALL_PIN_KEYS.has(key) || isPinConfigKey(key)) continue;
+        const meta = feat.config_field_meta?.[key];
+        const hasDefault =
+          (meta && meta.default !== undefined && meta.default !== null) ||
+          feat.config_defaults?.[key] !== undefined;
+        if (meta?.required === false || hasDefault) continue;
+        if (!keys.includes(key)) keys.push(key);
+      }
+    }
+    return keys;
   }, [catalog, enabledFeatures]);
 
   const missingRequiredKeys = useMemo(
@@ -259,7 +268,15 @@ export function ESPFirmwareStudio({
     const map = new Map<number, string>();
     for (const [key, pin] of Object.entries(resolvedPins)) {
       const owner = featureForPinKey(catalog, key);
-      map.set(pin, owner?.name ?? key);
+      const label = owner?.name ?? key;
+      if (map.has(pin)) {
+        map.set(
+          pin,
+          key.endsWith("_sda") || key.endsWith("_scl") ? "I2C" : label,
+        );
+      } else {
+        map.set(pin, label);
+      }
     }
     const conf = new Set(conflicts.map((c) => c.pin));
     const all = board
@@ -599,13 +616,18 @@ export function ESPFirmwareStudio({
               const isEnabled = enabledFeatures.includes(feat.id);
               const dependents = requiredBy(catalog, enabledFeatures, feat.id);
               const locked = dependents.length > 0;
+              const compatReason = featureCompatibilityError(board, feat);
+              const switchDisabled = Boolean(compatReason) || (locked && isEnabled);
               return (
                 <div
                   key={feat.id}
+                  title={compatReason ?? undefined}
                   className={`rounded-md border p-gutter-sm transition-colors duration-state-change flex items-start justify-between gap-gutter-sm ${
-                    isEnabled
-                      ? "bg-dark-surface-container-high border-dark-primary/60"
-                      : "bg-dark-surface-container-low border-dark-outline-variant hover:border-dark-outline"
+                    compatReason
+                      ? "bg-dark-surface-container-lowest border-blocked/40 opacity-70"
+                      : isEnabled
+                        ? "bg-dark-surface-container-high border-dark-primary/60"
+                        : "bg-dark-surface-container-low border-dark-outline-variant hover:border-dark-outline"
                   }`}
                 >
                   <div className="min-w-0 flex flex-col gap-1">
@@ -616,11 +638,20 @@ export function ESPFirmwareStudio({
                       <span className="px-1.5 py-0.5 rounded bg-dark-surface-container-lowest font-mono text-[10px] text-dark-primary">
                         +{Math.round((FEATURE_EST_BYTES[feat.id] ?? 24000) / 1000)} KB
                       </span>
+                      {compatReason ? (
+                        <span className="px-1.5 py-0.5 rounded bg-blocked-container text-on-blocked-container font-mono text-[10px]">
+                          Incompatible
+                        </span>
+                      ) : null}
                     </div>
                     <p className="font-body text-body-sm text-dark-on-surface-variant leading-snug">
                       {feat.description ?? feat.notes ?? feat.flag}
                     </p>
-                    {locked ? (
+                    {compatReason ? (
+                      <span className="font-mono text-[11px] text-blocked">
+                        {compatReason}
+                      </span>
+                    ) : locked ? (
                       <span className="font-mono text-[11px] text-caution">
                         Required by: {dependents.join(", ")}
                       </span>
@@ -636,13 +667,13 @@ export function ESPFirmwareStudio({
                     role="switch"
                     aria-checked={isEnabled}
                     aria-label={`Toggle ${feat.name}`}
-                    disabled={locked && isEnabled}
+                    disabled={switchDisabled}
                     onClick={() => onToggleFeature(feat.id, !isEnabled)}
                     className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-state-change ${
                       isEnabled
                         ? "bg-dark-primary border-dark-primary"
                         : "bg-dark-surface-container-lowest border-dark-outline-variant"
-                    } ${locked && isEnabled ? "opacity-70 cursor-not-allowed" : "cursor-pointer"}`}
+                    } ${switchDisabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
                   >
                     <span
                       className={`inline-block h-4 w-4 transform rounded-full transition-transform duration-state-change ${
@@ -863,22 +894,25 @@ export function ESPFirmwareStudio({
                     </tr>
                   ) : (
                     enabledPinKeys.map((key) => {
-                      const feat = featureForPinKey(catalog, key);
+                      const feat = featureForPinKey(catalog, key) ?? {
+                        id: key,
+                        name: key,
+                        flag: key.toUpperCase(),
+                        pin_type: key.endsWith("_sda") || key.endsWith("_scl") ? "i2c" : "digital_out",
+                      };
                       const currentPin = resolvedPins[key];
-                      const hasConflict = conflictPins.has(currentPin);
+                      const hasConflict = conflicts.some((c) => c.keys.includes(key));
                       const isInputOnly = board.input_only_gpio.includes(currentPin);
                       const usedElsewhere = new Map<number, string>();
                       for (const [otherKey, otherPin] of Object.entries(resolvedPins)) {
-                        if (otherKey !== key) {
+                        if (otherKey !== key && !canSharePin(key, otherKey)) {
                           usedElsewhere.set(
                             otherPin,
                             featureForPinKey(catalog, otherKey)?.name ?? otherKey,
                           );
                         }
                       }
-                      const options = feat
-                        ? pinOptions(board, feat, usedElsewhere)
-                        : [];
+                      const options = pinOptions(board, feat, usedElsewhere, key);
 
                       return (
                         <tr key={key}>
@@ -1156,7 +1190,13 @@ export function ESPFirmwareStudio({
                       <span className="font-body text-body-sm text-dark-on-surface truncate">
                         {st.name || `${idx + 1}. ${st.id}`}
                       </span>
-                      <span className="font-mono text-[11px] text-dark-on-surface-variant truncate">
+                      <span
+                        className={`font-mono text-[11px] ${
+                          st.status === "error"
+                            ? "text-blocked whitespace-pre-wrap break-words"
+                            : "text-dark-on-surface-variant truncate"
+                        }`}
+                      >
                         {st.summary}
                       </span>
                     </div>
