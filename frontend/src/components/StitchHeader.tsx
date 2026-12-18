@@ -45,6 +45,7 @@ const CHIP_FILTERS = [
   "ESP32",
   "ESP32-S3",
   "ESP32-C3",
+  "ESP32-C5",
   "ESP32-C6",
   "ESP32-S2",
   "ESP32-H2",
@@ -90,7 +91,7 @@ export function StitchHeader({
   );
 
   const filteredEntries = useMemo(() => {
-    const q = boardQuery.trim().toLowerCase();
+    const tokens = boardQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return buildableEntries.filter(([id, b]) => {
       const vendor = b.vendor ?? "Community / Other";
       if (brandFilter === "Featured" && !M5_IOT_ORDER.has(id)) return false;
@@ -102,35 +103,35 @@ export function StitchHeader({
         return false;
       }
       if (chipFilter !== "All" && b.chip_family !== chipFilter) return false;
-      if (!q) return true;
-      return (
-        id.toLowerCase().includes(q) ||
-        b.name.toLowerCase().includes(q) ||
-        b.chip_family.toLowerCase().includes(q) ||
-        vendor.toLowerCase().includes(q)
-      );
+      if (tokens.length === 0) return true;
+      const haystack = [
+        id,
+        b.board_id ?? "",
+        b.arduino_board_id ?? "",
+        b.arduino_variant ?? "",
+        b.name ?? "",
+        b.chip_family ?? "",
+        vendor,
+      ]
+        .join(" ")
+        .toLowerCase();
+      return tokens.every((tok) => haystack.includes(tok));
     });
   }, [buildableEntries, boardQuery, brandFilter, chipFilter]);
 
-  // Cap DOM rows rendered at once for instant 0ms keystroke latency across 380+ boards.
-  const MAX_RENDER = 64;
-  const visibleSlice = useMemo(
-    () => filteredEntries.slice(0, MAX_RENDER),
-    [filteredEntries],
-  );
-
   const groupedVisible = useMemo(() => {
     const groups = new Map<string, Array<[string, Board]>>();
-    for (const [id, b] of visibleSlice) {
-      const groupName = M5_IOT_ORDER.has(id)
-        ? "Featured M5Stack & IoT Targets"
-        : (b.vendor ?? "Community / Other");
+    for (const [id, b] of filteredEntries) {
+      const groupName =
+        brandFilter === "Featured"
+          ? "Featured M5Stack & IoT Targets"
+          : (b.vendor ?? "Community / Other");
       const arr = groups.get(groupName) ?? [];
       arr.push([id, b]);
       groups.set(groupName, arr);
     }
     return [...groups.entries()];
-  }, [visibleSlice]);
+  }, [filteredEntries, brandFilter]);
 
   useEffect(() => {
     if (!dropdownOpen) return;
@@ -264,7 +265,7 @@ export function StitchHeader({
                   type="search"
                   value={boardQuery}
                   onChange={(e) => setBoardQuery(e.target.value)}
-                  placeholder="Search M5Stack, Waveshare, Heltec, LilyGO, Adafruit, ESP32-S3..."
+                  placeholder="Search Seeed XIAO, M5Stack, Waveshare, Heltec, LilyGO, ESP32-C5/S3..."
                   className="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant pl-8 pr-gutter-sm py-1.5 font-body text-body-sm text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none"
                 />
               </div>
@@ -339,11 +340,6 @@ export function StitchHeader({
                     </div>
                   ))
                 )}
-                {filteredEntries.length > MAX_RENDER ? (
-                  <p className="px-gutter-sm py-1.5 font-mono text-[11px] text-dark-on-surface-variant text-center border-t border-dark-outline-variant">
-                    Showing first {MAX_RENDER} of {filteredEntries.length} matches — type in search box to narrow.
-                  </p>
-                ) : null}
               </div>
             </div>
           ) : null}
