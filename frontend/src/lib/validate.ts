@@ -1,7 +1,7 @@
 /**
  * Config-field rules for the non-GPIO values that end up in user_config.h.
- * Every value is re-emitted by the backend as a C++ string literal, so quotes
- * and backslashes are rejected here (0x22 and 0x5C).
+ * Every value is re-emitted by the backend as an escaped C++ string literal;
+ * SSIDs disallow quotes/backslashes, while passphrases allow printable ASCII (0x20-0x7E).
  */
 
 export interface FieldRule {
@@ -57,7 +57,8 @@ export const CONFIG_FIELDS: Record<string, FieldRule> = {
   },
 };
 
-const PRINTABLE = /^[\x20-\x21\x23-\x5B\x5D-\x7E]+$/;
+const PRINTABLE = /^[\x20-\x7E]+$/;
+const PRINTABLE_SSID = /^[\x20-\x21\x23-\x5B\x5D-\x7E]+$/;
 const TOPIC = /^[A-Za-z0-9_+#/\-]+$/;
 const HOSTNAME =
   /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
@@ -69,7 +70,7 @@ export function validateValue(key: string, value: string): string | null {
   switch (key) {
     case "wifi_ssid":
       if (value.length < 1 || value.length > 32) return "Must be 1–32 characters.";
-      return PRINTABLE.test(value)
+      return PRINTABLE_SSID.test(value)
         ? null
         : "Printable ASCII only; quotes and backslashes are not allowed.";
     case "wifi_pass":
@@ -78,7 +79,7 @@ export function validateValue(key: string, value: string): string | null {
       }
       return PRINTABLE.test(value)
         ? null
-        : "Printable ASCII only; quotes and backslashes are not allowed.";
+        : "Printable ASCII characters only.";
     case "mqtt_broker":
       if (IPV4.test(value)) {
         return value.split(".").every((octet) => Number(octet) <= 255)
@@ -101,7 +102,7 @@ export function validateValue(key: string, value: string): string | null {
       }
       return PRINTABLE.test(value)
         ? null
-        : "Printable ASCII only; quotes and backslashes are not allowed.";
+        : "Printable ASCII characters only.";
     default:
       return value.trim() === "" ? "Required." : null;
   }
