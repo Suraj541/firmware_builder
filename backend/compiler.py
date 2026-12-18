@@ -3047,12 +3047,23 @@ def _execute_merge_selected_functions(
                 },
             )
     except HTTPException as exc:
-        err_summary = (
-            exc.detail.get("error") if isinstance(exc.detail, dict) else str(exc.detail)
-        )
+        if isinstance(exc.detail, dict):
+            err_summary = (
+                exc.detail.get("detail")
+                or exc.detail.get("error")
+                or "Stage 2 merge validation failed"
+            )
+            missing_list = exc.detail.get("missing_fields")
+            issue_list = exc.detail.get("issues")
+        else:
+            err_summary = str(exc.detail)
+            missing_list = None
+            issue_list = None
         err_logs = synth_logs + forge_logs
-        if isinstance(exc.detail, dict) and isinstance(exc.detail.get("issues"), list):
-            err_logs.extend(str(x) for x in exc.detail["issues"])
+        if isinstance(missing_list, list) and missing_list:
+            err_logs.append(f"Missing required config fields: {', '.join(map(str, missing_list))}")
+        elif isinstance(issue_list, list):
+            err_logs.extend(str(x) for x in issue_list)
         emit({
             "type": "stage",
             "stage": 2,
