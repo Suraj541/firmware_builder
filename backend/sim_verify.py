@@ -25,6 +25,7 @@ timeout, and its flash image is written into a private temp directory.
 """
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
@@ -33,9 +34,11 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 BACKEND_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = BACKEND_DIR.parent
@@ -46,17 +49,15 @@ _QEMU_DIRS = (
     PROJECT_ROOT / "tools" / "qemu" / "bin",
 )
 
-# chip_family -> (qemu binary name, machine). The Espressif QEMU fork exposes
-# xtensa machines for esp32/esp32s3 and RISC-V machines for c3/c5/c6/h2/p4.
-# There is no esp32s2 machine in the bundled build.
+# chip_family -> (qemu binary name, machine). Supported locally by the bundled
+# Espressif QEMU binaries: xtensa (esp32, esp32s3) and riscv32 (esp32c3, esp32c6).
+# Unsupported chips (ESP32-C5, ESP32-H2, ESP32-P4, ESP8266, ESP32-S2) are marked
+# cleanly as "Skipped — QEMU unsupported for this chip" without failing builds.
 QEMU_MACHINES: Dict[str, Tuple[str, str]] = {
     "ESP32": ("qemu-system-xtensa", "esp32"),
     "ESP32-S3": ("qemu-system-xtensa", "esp32s3"),
     "ESP32-C3": ("qemu-system-riscv32", "esp32c3"),
-    "ESP32-C5": ("qemu-system-riscv32", "esp32c5"),
     "ESP32-C6": ("qemu-system-riscv32", "esp32c6"),
-    "ESP32-H2": ("qemu-system-riscv32", "esp32h2"),
-    "ESP32-P4": ("qemu-system-riscv32", "esp32p4"),
 }
 
 # Boot banner printed by firmware_core/src/main.cpp in setup().
@@ -66,7 +67,73 @@ BOOT_SETUP_DONE = "=== setup complete ==="
 STATIC_TIMEOUT = 900        # first run may download cppcheck
 IMAGE_TIMEOUT = 120
 BOOT_TIMEOUT = int(os.environ.get("QEMU_BOOT_SECONDS", "4"))  # seconds of emulated runtime
+QEMU_HARD_TIMEOUT_SECONDS = 25  # non-negotiable wall-clock cap on QEMU boot test
 MAX_LOG_LINES = 60
+
+_ACTIVE_VERIFY_CTX = threading.local()
+
+
+def set_active_verify_hooks(
+    *,
+    cancel_event: Optional[threading.Event] = None,
+    on_process: Optional[Callable[[Any], None]] = None,
+    on_uart_line: Optional[Callable[[str], None]] = None,
+) -> None:
+    """Register per-thread cancellation, process tracking, and UART line hooks."""
+    _ACTIVE_VERIFY_CTX.cancel_event = cancel_event
+    _ACTIVE_VERIFY_CTX.on_process = on_process
+    _ACTIVE_VERIFY_CTX.on_uart_line = on_uart_line
+
+
+def clear_active_verify_hooks() -> None:
+    for attr in ("cancel_event", "on_process", "on_uart_line"):
+        if hasattr(_ACTIVE_VERIFY_CTX, attr):
+            delattr(_ACTIVE_VERIFY_CTX, attr)
+
+
+def _get_verify_hook(name: str, default: Any = None) -> Any:
+    return getattr(_ACTIVE_VERIFY_CTX, name, default)
+
+
+def _terminate_proc_tree(proc: Any) -> None:
+    """Best-effort immediate termination of a subprocess and its Windows child tree."""
+    pid = getattr(proc, "pid", None)
+    if os.name == "nt" and isinstance(pid, int) and not isinstance(pid, bool) and pid > 0:
+        poll_fn = getattr(proc, "poll", None)
+        if not callable(poll_fn) or poll_fn() is None:
+            try:
+                subprocess.run(
+                    ["taskkill", "/F", "/T", "/PID", str(pid)],
+                    capture_output=True,
+                    timeout=5,
+                    shell=False,
+                )
+            except (KeyError, TypeError, AttributeError, OSError, subprocess.SubprocessError):
+                pass
+    for method_name in ("terminate", "kill"):
+        fn = getattr(proc, method_name, None)
+        if callable(fn):
+            try:
+                fn()
+            except OSError:
+                pass
+    stream = getattr(proc, "stdout", None)
+    if stream is not None and callable(getattr(stream, "close", None)):
+        try:
+            stream.close()
+        except OSError:
+            pass
+
+
+def match_qemu_flash_bytes(flash_size_bytes: int) -> int:
+    """Match board flash size (MB or bytes) to QEMU-supported geometries: 4MB, 8MB, or 16MB."""
+    raw = int(flash_size_bytes or 0)
+    mb = raw if 0 < raw <= 256 else max(4, raw // (1024 * 1024))
+    if mb >= 16:
+        return 16 * 1024 * 1024
+    if mb >= 8:
+        return 8 * 1024 * 1024
+    return 4 * 1024 * 1024
 
 
 @dataclass
@@ -173,28 +240,80 @@ def run_static_check(project_dir: Path, env_name: str) -> CheckResult:
             "PlatformIO static check", "skipped",
             "PlatformIO not available on this host.", [],
         )
+    cancel_event = _get_verify_hook("cancel_event")
+    on_process = _get_verify_hook("on_process")
+    if cancel_event is not None and cancel_event.is_set():
+        return CheckResult(
+            "PlatformIO static check", "skipped",
+            "pio check cancelled by user.", [],
+        )
     try:
-        proc = subprocess.run(
+        proc = subprocess.Popen(
             argv,
             cwd=str(project_dir),
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            stdin=subprocess.DEVNULL,
             text=True,
-            timeout=STATIC_TIMEOUT,
+            encoding="utf-8",
+            errors="replace",
             shell=False,
             env=_pio_env(),
         )
+        if callable(on_process):
+            on_process(proc)
     except FileNotFoundError:
         return CheckResult(
             "PlatformIO static check", "skipped",
             "PlatformIO not available on this host.", [],
         )
-    except subprocess.TimeoutExpired:
+    except OSError as exc:
+        return CheckResult(
+            "PlatformIO static check", "skipped",
+            f"pio check could not start: {exc}", [],
+        )
+
+    out_parts: List[str] = []
+    err_parts: List[str] = []
+
+    def _drain_stream(stream: Any, bucket: List[str]) -> None:
+        if stream is None:
+            return
+        try:
+            bucket.append(stream.read() or "")
+        except (OSError, ValueError):
+            pass
+
+    t_out = threading.Thread(target=_drain_stream, args=(proc.stdout, out_parts), daemon=True)
+    t_err = threading.Thread(target=_drain_stream, args=(proc.stderr, err_parts), daemon=True)
+    t_out.start()
+    t_err.start()
+
+    deadline = time.monotonic() + STATIC_TIMEOUT
+    timed_out = False
+    while proc.poll() is None:
+        if cancel_event is not None and cancel_event.is_set():
+            _terminate_proc_tree(proc)
+            return CheckResult(
+                "PlatformIO static check", "failed",
+                "pio check cancelled by user.", [],
+            )
+        if time.monotonic() >= deadline:
+            timed_out = True
+            _terminate_proc_tree(proc)
+            break
+        time.sleep(0.15)
+    t_out.join(timeout=2.0)
+    t_err.join(timeout=2.0)
+    if timed_out:
         return CheckResult(
             "PlatformIO static check", "skipped",
             f"pio check exceeded {STATIC_TIMEOUT}s.", [],
         )
+    stdout_text = "".join(out_parts)
+    stderr_text = "".join(err_parts)
 
-    defects, tool_ok = _parse_pio_check(proc.stdout)
+    defects, tool_ok = _parse_pio_check(stdout_text)
     high = [d for d in defects if d["severity"] in ("error", "high")]
     log = [
         f"{d['severity'] or '?'}: {d['message'][:160]}"
@@ -207,7 +326,7 @@ def run_static_check(project_dir: Path, env_name: str) -> CheckResult:
         return CheckResult(
             "PlatformIO static check", "skipped",
             "pio check did not complete on this host (tool unavailable).",
-            _tail(proc.stdout + "\n" + proc.stderr, 8),
+            _tail(stdout_text + "\n" + stderr_text, 8),
         )
 
     if high:
@@ -587,18 +706,29 @@ def boot_test_file(
     timeout: int = BOOT_TIMEOUT,
     cdc_on_boot: bool = False,
 ) -> CheckResult:
-    """Boot a 4 MB `qemu_flash.bin` file in QEMU and inspect serial UART output."""
+    """Boot a flash image file in QEMU and inspect serial UART output."""
     spec = QEMU_MACHINES.get(chip_family)
     if spec is None:
         return CheckResult(
             "Simulation boot test", "skipped",
-            f"QEMU has no machine for {chip_family}.", [],
+            f"Skipped \u2014 QEMU unsupported for this chip ({chip_family}).", [],
         )
     qemu = find_qemu(chip_family)
     if qemu is None:
         return CheckResult(
             "Simulation boot test", "skipped",
             f"{spec[0]} not installed (bundle it under tools/qemu or add it to PATH).", [],
+        )
+
+    effective_timeout = min(
+        max(1, int(timeout or BOOT_TIMEOUT)),
+        max(1, int(QEMU_HARD_TIMEOUT_SECONDS)),
+    )
+    cancel_event = _get_verify_hook("cancel_event")
+    on_process = _get_verify_hook("on_process")
+    if cancel_event is not None and cancel_event.is_set():
+        return CheckResult(
+            "Simulation boot test", "failed", "QEMU boot verification cancelled by user.", []
         )
 
     argv = [
@@ -616,18 +746,39 @@ def boot_test_file(
             text=False,
             shell=False,
         )
+        if callable(on_process):
+            on_process(proc)
     except OSError as exc:
         return CheckResult(
             "Simulation boot test", "skipped", f"could not start QEMU: {exc}", []
         )
+
+    hard_timed_out = threading.Event()
+
+    def _hard_kill() -> None:
+        hard_timed_out.set()
+        _terminate_proc_tree(proc)
+
+    hard_timer = threading.Timer(float(QEMU_HARD_TIMEOUT_SECONDS), _hard_kill)
+    hard_timer.daemon = True
+    hard_timer.start()
     try:
-        return _watch_boot(proc, chip_family, timeout, cdc_on_boot=cdc_on_boot)
+        res = _watch_boot(proc, chip_family, effective_timeout, cdc_on_boot=cdc_on_boot)
+        if hard_timed_out.is_set() and res.status not in ("passed", "failed"):
+            return CheckResult(
+                "Simulation boot test",
+                "skipped",
+                f"QEMU boot test hit {QEMU_HARD_TIMEOUT_SECONDS}s hard timeout.",
+                res.log,
+                uart=res.uart,
+            )
+        return res
     finally:
-        if proc.poll() is None:
-            proc.kill()
+        hard_timer.cancel()
+        _terminate_proc_tree(proc)
         try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:  # pragma: no cover
+            proc.wait(timeout=3)
+        except (OSError, subprocess.TimeoutExpired):  # pragma: no cover
             pass
 
 
@@ -643,7 +794,7 @@ def boot_test(chip_family: str, flash_image: bytes, timeout: int = BOOT_TIMEOUT)
     if spec is None:
         return CheckResult(
             "Simulation boot test", "skipped",
-            f"QEMU has no machine for {chip_family}.", [],
+            f"Skipped \u2014 QEMU unsupported for this chip ({chip_family}).", [],
         )
     if find_qemu(chip_family) is None:
         return CheckResult(
@@ -668,27 +819,47 @@ def _watch_boot(
     A reader thread drains stdout because Windows' select() cannot wait on a
     pipe. Returns as soon as `setup complete` is seen so a healthy build does
     not sit out the timeout; a crashed/looping image falls through to the
-    timeout and is judged on what it managed to print.
+    timeout and is judged on what it managed to print. Enforces
+    `QEMU_HARD_TIMEOUT_SECONDS` wall-clock cap so QEMU can never hang forever.
     """
-    import threading
-    import time
-
     chunks: List[bytes] = []
     done = threading.Event()
     accumulated = bytearray()
+    line_buf = bytearray()
+    cancel_event = _get_verify_hook("cancel_event")
+    on_uart_line = _get_verify_hook("on_uart_line")
+
+    def _emit_uart_lines(data: bytes) -> None:
+        if not callable(on_uart_line):
+            return
+        line_buf.extend(data)
+        while b"\n" in line_buf:
+            raw_line, _, rest = bytes(line_buf).partition(b"\n")
+            line_buf[:] = rest
+            cleaned = raw_line.decode("utf-8", errors="replace").rstrip("\r")
+            if cleaned.strip():
+                on_uart_line(cleaned)
 
     def _pump() -> None:
-        assert proc.stdout is not None
-        fd = proc.stdout.fileno()
+        stream = proc.stdout
+        if stream is None:
+            done.set()
+            return
+        fd: Optional[int] = None
+        try:
+            fd = stream.fileno()
+        except (AttributeError, OSError, io.UnsupportedOperation):
+            fd = None
         try:
             while True:
                 # os.read returns as soon as *any* bytes are available; the
                 # buffered file object would block until 512 bytes arrive.
-                data = os.read(fd, 512)
+                data = os.read(fd, 512) if fd is not None else stream.read(512)
                 if not data:
                     break
                 chunks.append(data)
                 accumulated.extend(data)
+                _emit_uart_lines(data)
                 # Scan the whole buffer: the marker can straddle two reads.
                 if (
                     BOOT_SETUP_DONE.encode() in accumulated
@@ -698,20 +869,44 @@ def _watch_boot(
         except (OSError, ValueError):
             pass
         finally:
+            if callable(on_uart_line) and line_buf:
+                tail = bytes(line_buf).decode("utf-8", errors="replace").rstrip("\r")
+                line_buf.clear()
+                if tail.strip():
+                    on_uart_line(tail)
             done.set()
 
     reader = threading.Thread(target=_pump, name="qemu-uart", daemon=True)
     reader.start()
 
-    deadline = time.monotonic() + timeout
+    effective_timeout = min(
+        max(0.2, float(timeout or BOOT_TIMEOUT)),
+        max(0.2, float(QEMU_HARD_TIMEOUT_SECONDS)),
+    )
+    deadline = time.monotonic() + effective_timeout
+    cancelled = False
     while time.monotonic() < deadline:
-        if done.wait(timeout=0.2):
+        if cancel_event is not None and cancel_event.is_set():
+            cancelled = True
+            _terminate_proc_tree(proc)
+            break
+        if done.wait(timeout=0.15):
             break
         if proc.poll() is not None:
             done.wait(timeout=1.0)
             break
+    else:
+        _terminate_proc_tree(proc)
 
     text = b"".join(chunks).decode("utf-8", errors="replace")
+    if cancelled:
+        return CheckResult(
+            "Simulation boot test",
+            "failed",
+            "QEMU boot verification cancelled by user.",
+            _tail(text, 18),
+            uart=text,
+        )
     return _judge_boot(text, chip_family, cdc_on_boot=cdc_on_boot)
 
 
@@ -818,16 +1013,25 @@ def verify_build(
 
     spec = QEMU_MACHINES.get(chip_family)
     machine = spec[1] if spec else None
+    matched_flash_bytes = match_qemu_flash_bytes(flash_size_bytes)
+    matched_flash_mb = matched_flash_bytes // (1024 * 1024)
     boot = CheckResult("Simulation boot test", "skipped", "not attempted.", [])
     merge_log: List[str] = []
-    if run_boot and integrity.status == "passed" and partitions.status == "passed":
+    if spec is None:
+        boot = CheckResult(
+            "Simulation boot test",
+            "skipped",
+            f"Skipped \u2014 QEMU unsupported for this chip ({chip_family}).",
+            [],
+        )
+    elif run_boot and integrity.status == "passed" and partitions.status == "passed":
         flash_path, merge_log = merge_flash_image_file(
             project_dir=project_dir,
             chip_family=chip_family,
             artifacts=artifacts,
             output_dir=output_dir,
             ota_capable=ota_capable,
-            flash_size=flash_size_bytes,
+            flash_size=matched_flash_bytes,
         )
         if flash_path is None:
             boot = CheckResult(
@@ -841,8 +1045,9 @@ def verify_build(
                 if cdc_on_boot
                 else boot_test_file(chip_family, flash_path)
             )
-            if merge_log:
-                boot.log = merge_log + boot.log
+            boot.log = merge_log + [
+                f"QEMU machine={machine} flash={matched_flash_mb}MB"
+            ] + boot.log
 
     # Run pio check after reading .pio/build artifacts so PlatformIO cannot
     # clean or rewrite the build folder before image/partition checks run.
@@ -860,6 +1065,9 @@ def verify_build(
     elif boot.status == "passed":
         overall_status = "passed"
         overall_summary = boot.summary
+    elif boot.summary.startswith("Skipped \u2014 QEMU unsupported"):
+        overall_status = "skipped"
+        overall_summary = boot.summary
     else:
         overall_status = "skipped"
         overall_summary = (
@@ -876,6 +1084,7 @@ def verify_build(
         "status": overall_status,
         "summary": overall_summary,
         "machine": machine,
+        "flash_size_mb": matched_flash_mb,
         "uart": boot.uart,
         "log": combined_log[:MAX_LOG_LINES],
         "checks": [c.as_dict() for c in checks],
