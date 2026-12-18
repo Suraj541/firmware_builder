@@ -335,7 +335,12 @@ def load_catalog() -> Dict[str, Any]:
                 f"board '{board_id}' has unsupported chip_family "
                 f"{board['chip_family']!r}"
             )
-        for gpio_key in ("safe_gpio", "input_only_gpio", "blocked_strapping_gpio"):
+        for gpio_key in (
+            "safe_gpio",
+            "input_only_gpio",
+            "blocked_strapping_gpio",
+            "uart0_reserved_gpio",
+        ):
             pins = board.get(gpio_key, [])
             if not isinstance(pins, list) or not all(
                 isinstance(p, int) and not isinstance(p, bool) for p in pins
@@ -434,8 +439,8 @@ _RE_SAFE_TEXT = re.compile(r"[\x20-\x21\x23-\x5B\x5D-\x7E]{1,64}")
 # Wi-Fi SSID: 1..32 bytes of the same safe set.
 _RE_SSID = re.compile(r"[\x20-\x21\x23-\x5B\x5D-\x7E]{1,32}")
 
-# WPA2 passphrase: 8..63 printable ASCII, quotes/backslash excluded.
-_RE_WIFI_PASS = re.compile(r"[\x20-\x21\x23-\x5B\x5D-\x7E]{8,63}")
+# WPA2 passphrase: 8..63 printable ASCII; quotes and backslashes are escaped via cpp_escape().
+_RE_WIFI_PASS = re.compile(r"[\x20-\x7E]{8,63}")
 
 # MQTT topic: levels of [A-Za-z0-9_-] with / separators, plus + and # wildcards.
 _RE_MQTT_TOPIC = re.compile(r"[A-Za-z0-9_+#/\-]{1,128}")
@@ -518,9 +523,19 @@ def validate_gpio(value: Any, board: Dict[str, Any], field: str) -> int:
             f"board ({sorted(blocked)})"
         )
 
+    flash_reserved = set(board.get("flash_reserved_gpio", []))
+    if value in flash_reserved:
+        raise ValueError(
+            f"{field}: GPIO{value} is reserved for internal SPI flash"
+        )
+
     safe = set(board.get("safe_gpio", []))
     input_only = set(board.get("input_only_gpio", []))
-    if value not in safe and value not in input_only:
+    if (
+        value not in safe
+        and value not in input_only
+        and not ai_validator.is_built_in_pin_for_key(board, field, value)
+    ):
         raise ValueError(f"{field}: GPIO{value} is not available on this board")
     return value
 
@@ -840,6 +855,7 @@ class BuildRequest(BaseModel):
     # Taking it as authoritative would let a client point PlatformIO at an
     # arbitrary package.
     platform: Optional[str] = Field(default=None, max_length=64)
+    dry_run: bool = False
 
     @field_validator("platform")
     @classmethod
@@ -1153,13 +1169,8 @@ def resolve_request(
         if default_val is not None:
             merged[key] = default_val
 
-    # 3) Backfill pin defaults safely (unique unused safe_gpio for SPI CS & exclusive pins).
-    blocked_pins = set(board.get("blocked_strapping_gpio", []))
-    flash_pins = set(board.get("flash_reserved_gpio", []))
-    safe_list = [p for p in board.get("safe_gpio", []) if p not in blocked_pins and p not in flash_pins]
-    input_only_list = [
-        p for p in board.get("input_only_gpio", []) if p not in blocked_pins and p not in flash_pins
-    ]
+    # 3) Backfill pin defaults safely (built_in_pins first, then feature defaults and free safe_gpio excluding UART0).
+    safe_list, input_only_list = ai_validator.auto_assign_pin_pools(board)
 
     used_pins: set[int] = set()
     for cfg_k, cfg_v in merged.items():
@@ -1171,15 +1182,22 @@ def resolve_request(
         if opt_pin_key in allowed and opt_pin_key not in auto_pin_keys:
             auto_pin_keys.append(opt_pin_key)
 
-    built_in_pins = board.get("built_in_pins", {}) or {}
-    for pin_key in auto_pin_keys:
+    built_in_first = [
+        k for k in auto_pin_keys if ai_validator.built_in_pin_for_key(board, k) is not None
+    ]
+    generic_rest = [
+        k for k in auto_pin_keys if ai_validator.built_in_pin_for_key(board, k) is None
+    ]
+
+    for pin_key in built_in_first + generic_rest:
         if pin_key in merged:
             continue
         if pin_key == "ir_tx_pin" and "ir_rx_pin" in merged:
             continue
         candidates: List[int] = []
-        if pin_key == "ir_tx_pin" and isinstance(built_in_pins.get("ir_tx"), int):
-            candidates.append(int(built_in_pins["ir_tx"]))
+        built_in_pin = ai_validator.built_in_pin_for_key(board, pin_key)
+        if built_in_pin is not None:
+            candidates.append(built_in_pin)
         meta_def = field_meta.get(pin_key, {}).get("default")
         if isinstance(meta_def, int) and not isinstance(meta_def, bool):
             candidates.append(meta_def)
@@ -1189,6 +1207,8 @@ def resolve_request(
         else:
             candidates.extend(safe_list)
             allowed_pool = set(safe_list)
+        if built_in_pin is not None:
+            allowed_pool.add(built_in_pin)
 
         chosen = next(
             (p for p in candidates if p in allowed_pool and p not in used_pins),
@@ -2174,6 +2194,9 @@ def ai_validate_and_build(req: AiBuildRequest, request: Request) -> JSONResponse
         if req.custom_rule_prompt:
             note += " (custom_rule_prompt requires AI headers for LLM evaluation)"
         validation_log.append(note)
+
+    if req.dry_run:
+        return _dry_run_response(resolved, platformio_ini, user_config_source, validation_log)
 
     if resolved.board.get("buildable", True) is False:
         raise HTTPException(
@@ -3288,6 +3311,32 @@ def save_custom_module(req: SaveCustomModuleRequest) -> JSONResponse:
     )
 
 
+def _dry_run_response(
+    resolved: ResolvedBuild,
+    platformio_ini: str,
+    user_config_source: str,
+    validation_log: List[str],
+) -> JSONResponse:
+    """Return full validation, pin resolution, and rendered sources without invoking pio run or QEMU."""
+    return JSONResponse(
+        status_code=200,
+        content={
+            "status": "dry_run_ok",
+            "board_id": resolved.board["board_id"],
+            "chip_family": resolved.board["chip_family"],
+            "features": resolved.feature_ids,
+            "partition": resolved.partition["file"],
+            "ota_capable": bool(resolved.partition.get("ota_capable")),
+            "resolved_config": dict(resolved.merged_config),
+            "defines": [[macro, val] for macro, val in resolved.defines],
+            "user_config_h": user_config_source,
+            "platformio_ini": platformio_ini,
+            "validation_log": validation_log,
+            "stages": [_validation_stage(resolved, validation_log)],
+        },
+    )
+
+
 def _run_build(req: BuildRequest) -> JSONResponse:
     """Shared implementation for /api/build."""
     try:
@@ -3299,6 +3348,7 @@ def _run_build(req: BuildRequest) -> JSONResponse:
         ) from exc
 
     resolved = resolve_request(req, catalog)
+    platformio_ini = render_platformio_ini(resolved, catalog)
     user_config_source = render_user_config(resolved)
     rule_errors, validation_log = ai_validator.run_deterministic_rules(
         board=resolved.board,
@@ -3317,6 +3367,8 @@ def _run_build(req: BuildRequest) -> JSONResponse:
                 "validation_log": validation_log,
             },
         )
+    if req.dry_run:
+        return _dry_run_response(resolved, platformio_ini, user_config_source, validation_log)
     return _compile_and_respond(resolved, catalog, validation_log=validation_log)
 
 
