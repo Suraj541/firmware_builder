@@ -20,12 +20,16 @@ export type FeatureCategory = (typeof FEATURE_CATEGORIES)[number];
 export interface BuiltInPins {
   tft?: Record<string, number>;
   ir_tx?: number;
+  lora_cs?: number;
+  lora?: Record<string, number>;
+  sd_spi?: Record<string, number>;
   buttons?: Record<string, number>;
   grove_i2c?: { sda: number; scl: number };
   keyboard?: Record<string, unknown>;
   neopixel?: number;
   mic?: Record<string, number>;
   sd?: Record<string, number>;
+  spi?: Record<string, number>;
   speaker?: Record<string, number>;
   touch?: Record<string, number>;
   buzzer?: number;
@@ -50,6 +54,7 @@ export interface Board {
   input_only_gpio: number[];
   blocked_strapping_gpio: number[];
   flash_reserved_gpio?: number[];
+  uart0_reserved_gpio?: number[];
   default_i2c?: { sda: number; scl: number };
   built_in_pins?: BuiltInPins;
   notes?: string;
