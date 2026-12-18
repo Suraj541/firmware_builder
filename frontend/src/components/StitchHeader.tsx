@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { AiSettings } from "@/lib/aiSettings";
 import type { Board } from "@/types/catalog";
 
-export type WorkspaceTab = "catalog" | "studio" | "simulator" | "flasher";
+export type WorkspaceTab = "catalog" | "splitter" | "studio" | "simulator" | "flasher";
 
 const CHIP_ARCH_LABEL: Record<string, string> = {
   ESP32: "Xtensa LX6",
@@ -62,6 +62,7 @@ export interface StitchHeaderProps {
   onOpenAiSettings: () => void;
   building: boolean;
   readyToFlash: boolean;
+  splitSelectedCount?: number;
 }
 
 export function StitchHeader({
@@ -74,6 +75,7 @@ export function StitchHeader({
   onOpenAiSettings,
   building,
   readyToFlash,
+  splitSelectedCount = 0,
 }: StitchHeaderProps) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [boardQuery, setBoardQuery] = useState("");
@@ -161,8 +163,20 @@ export function StitchHeader({
     aiSettings?.baseUrl?.trim() && aiSettings?.model?.trim(),
   );
 
-  const tabs: Array<{ id: WorkspaceTab; label: string; dot?: "running" | "ready" }> = [
+  const tabs: Array<{
+    id: WorkspaceTab;
+    label: string;
+    icon?: string;
+    badge?: number;
+    dot?: "running" | "ready";
+  }> = [
     { id: "catalog", label: "Catalog" },
+    {
+      id: "splitter",
+      label: "Feature Splitter",
+      icon: "call_split",
+      badge: splitSelectedCount,
+    },
     { id: "studio", label: "Firmware Mixer" },
     {
       id: "simulator",
@@ -392,13 +406,30 @@ export function StitchHeader({
                   type="button"
                   aria-selected={selected}
                   onClick={() => onSelectTab(tab.id)}
-                  className={`inline-flex items-center gap-1.5 px-gutter-md py-1.5 rounded transition-colors duration-state-change ease-state-change font-label text-label-lg ${
+                  className={`inline-flex items-center gap-1.5 px-gutter-md py-1.5 rounded transition-colors duration-state-change ease-state-change font-label text-label-lg whitespace-nowrap ${
                     selected
                       ? "bg-dark-surface-container-high text-dark-primary"
                       : "text-dark-on-surface-variant hover:text-dark-on-surface"
                   }`}
                 >
+                  {tab.icon ? (
+                    <span
+                      className="material-symbols-outlined"
+                      style={{ fontSize: "16px" }}
+                      aria-hidden="true"
+                    >
+                      {tab.icon}
+                    </span>
+                  ) : null}
                   <span>{tab.label}</span>
+                  {tab.badge !== undefined && tab.badge > 0 ? (
+                    <span
+                      aria-label={`${tab.badge} split functions selected`}
+                      className="px-1.5 py-0.5 rounded-full bg-dark-primary text-dark-on-primary font-mono text-[10px] leading-none tabular-nums"
+                    >
+                      {tab.badge}
+                    </span>
+                  ) : null}
                   {tab.dot === "running" ? (
                     <span className="w-2 h-2 rounded-full bg-dark-primary animate-pulse" />
                   ) : tab.dot === "ready" ? (
