@@ -471,7 +471,9 @@ def _validate_custom_header(code: str) -> Optional[str]:
     stripped = code.strip()
     if not stripped or len(stripped) > 6144:
         return None
-    if any(bad in stripped for bad in ("..", "/etc", "C:\\", "esp_flash_erase", "nvs_flash_erase")):
+    if re.search(r"\.{2}[/\\]|[/\\]\.{2}(?:[^.]|$)", stripped) or any(
+        bad in stripped for bad in ("/etc", "C:\\", "esp_flash_erase", "nvs_flash_erase")
+    ):
         return None
     for m in _RE_INCLUDE.finditer(stripped):
         inc = m.group(1).strip()
@@ -567,11 +569,47 @@ def _synthesize_safe_config(
 ) -> Tuple[Dict[str, Any], List[str]]:
     """Fill non-conflicting GPIOs and catalog defaults when omitted or empty ('')."""
     by_id = {f["id"]: f for f in catalog["features"]}
-    cfg: Dict[str, Any] = {
-        k: v
-        for k, v in user_config.items()
-        if v is not None and not (isinstance(v, str) and v.strip() == "")
-    }
+
+    field_meta: Dict[str, Dict[str, Any]] = {}
+    required_fields: List[str] = []
+    optional_fields: List[str] = []
+    for fid in feature_ids:
+        feat = by_id[fid]
+        raw_meta = feat.get("config_field_meta") or {}
+        raw_defaults = feat.get("config_defaults") or {}
+        for req_k in feat.get("config_fields", []) or []:
+            if req_k not in required_fields:
+                required_fields.append(req_k)
+            if isinstance(raw_meta.get(req_k), dict):
+                field_meta[req_k] = dict(raw_meta[req_k])
+            elif req_k in raw_defaults:
+                field_meta.setdefault(req_k, {"required": False, "default": raw_defaults[req_k]})
+        for opt_k in feat.get("optional_config_fields", []) or []:
+            if opt_k not in optional_fields and opt_k not in required_fields:
+                optional_fields.append(opt_k)
+            if isinstance(raw_meta.get(opt_k), dict):
+                field_meta.setdefault(opt_k, dict(raw_meta[opt_k]))
+            elif opt_k in raw_defaults:
+                field_meta.setdefault(opt_k, {"required": False, "default": raw_defaults[opt_k]})
+
+    def _is_required_field(key: str) -> bool:
+        meta = field_meta.get(key, {})
+        if "required" in meta:
+            return bool(meta["required"])
+        return key in required_fields and meta.get("default") is None
+
+    cfg: Dict[str, Any] = {}
+    for k, v in user_config.items():
+        if v is None or (isinstance(v, str) and v.strip() == ""):
+            continue
+        if (
+            ai_validator.is_pin_config_key(k)
+            and isinstance(v, str)
+            and v.strip().lower() == "auto"
+            and not _is_required_field(k)
+        ):
+            continue
+        cfg[k] = v
     warnings: List[str] = []
 
     safe, input_only = ai_validator.auto_assign_pin_pools(board)
@@ -611,28 +649,6 @@ def _synthesize_safe_config(
                 used_pins.add(p)
                 return p
         return None
-
-    field_meta: Dict[str, Dict[str, Any]] = {}
-    required_fields: List[str] = []
-    optional_fields: List[str] = []
-    for fid in feature_ids:
-        feat = by_id[fid]
-        raw_meta = feat.get("config_field_meta") or {}
-        raw_defaults = feat.get("config_defaults") or {}
-        for req_k in feat.get("config_fields", []) or []:
-            if req_k not in required_fields:
-                required_fields.append(req_k)
-            if isinstance(raw_meta.get(req_k), dict):
-                field_meta[req_k] = dict(raw_meta[req_k])
-            elif req_k in raw_defaults:
-                field_meta.setdefault(req_k, {"required": False, "default": raw_defaults[req_k]})
-        for opt_k in feat.get("optional_config_fields", []) or []:
-            if opt_k not in optional_fields and opt_k not in required_fields:
-                optional_fields.append(opt_k)
-            if isinstance(raw_meta.get(opt_k), dict):
-                field_meta.setdefault(opt_k, dict(raw_meta[opt_k]))
-            elif opt_k in raw_defaults:
-                field_meta.setdefault(opt_k, {"required": False, "default": raw_defaults[opt_k]})
 
     # 2) Backfill non-pin catalog defaults (keeping truly required keys like wifi_ssid un-spoofed).
     backfilled_defaults: List[str] = []
