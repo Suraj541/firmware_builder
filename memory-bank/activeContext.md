@@ -196,3 +196,9 @@ Takeaways:
 | Toolchain | `toolchain-xtensa-esp-elf@15.2.0+20251204` |
 | Docker | **not used, by design** |
 
+## Recent Updates (2026-12-18)
+- Allowed `"` / `\` in Wi-Fi/OTA passphrases (`_RE_WIFI_PASS` and `PRINTABLE` in `validate.ts`) with safe `cpp_escape()` rendering in `user_config.h`, and added `dry_run: bool = False` on `BuildRequest` returning `{"status": "dry_run_ok", ...}` from `/api/build` and `/api/ai-validate-and-build`.
+- Added per-board `built_in_pins` priority (`lora_cs: 41` on `seeed_xiao_esp32s3` outside external `safe_gpio`) and `uart0_reserved_gpio: [43, 44]` auto-assignment exclusion (keeping explicit 43/44 valid) across `compiler.py`, `ai_validator.py`, `m5burner_ai.py`, `pins.ts`, and `features_catalog.json`.
+- Added multi-board dry-run smoke test `backend/tests/smoke_test_boards.py` and regression coverage in `test_ai_and_pipeline.py` and `pins.test.ts` (all 50 core backend tests, 12 frontend pin tests, and `tsc --noEmit` pass).
+
+
