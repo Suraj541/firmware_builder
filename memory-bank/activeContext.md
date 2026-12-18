@@ -1,6 +1,31 @@
 # Active Context
 
-> Last updated: 2026-12-17 (modular refactor complete; `pio run` smoke build PASSED; 11/11 compile matrix PASSED)
+> Last updated: 2026-12-18 (XIAO LoRa CS default fixed → GPIO 41; ESP32-P4 chip tab added; tests + build green; backend live on :8000)
+
+## Session 2026-12-18 — XIAO LoRa CS + ESP32-P4 tab
+
+**Bug:** the `espnow_lora_mesh_sensor_node` preset still resolved `lora_cs_pin` to **44** on
+`seeed_xiao_esp32s3`, colliding with `uart0_reserved_gpio` (`[43, 44]`).
+
+**Root cause:** `assignPins()` correctly preferred `built_in_pins`, but `handleApplyPreset()`
+copied the preset's generic `default_config.lora_cs_pin: 44` straight into the `pins` state.
+Once a value is explicit, `assignPins()` must honour it (that contract is what makes live
+conflict alerts possible), so the preset default bypassed the board's built-in pin.
+
+**Fix (3 parts):**
+1. `resolvePresetPins()` in `frontend/src/lib/pins.ts` — a preset is a *generic* recipe, so its
+   pin defaults now defer to `board.built_in_pins` and drop any value on `uart0_reserved_gpio`.
+   Deliberately separate from `assignPins()`: hand-picked user pins are still never rewritten.
+2. `handleApplyPreset()` in `StitchStudioApp.tsx` routes preset pins through `resolvePresetPins()`.
+3. `features_catalog.json` preset default corrected `44 → 41`.
+
+**Also:** `ESP32-P4` added to `CHIP_FILTERS` in `StitchHeader.tsx` (now All, ESP32, S3, C3, C5,
+C6, S2, H2, **P4**, ESP8266). `CHIP_ARCH_LABEL` and the backend already knew about P4.
+
+**Verified:** `node --test src/lib/pins.test.ts` → **13/13 pass** (new regression test added);
+`tsc --noEmit` clean; `npm run build` → exit 0. Committed per-file, pushed (`fe3e804`).
+Backend started with `C:\Python314\python.exe -m uvicorn compiler:app --host 127.0.0.1 --port 8000`;
+`/api/health` and `/api/catalog` both 200. **No route exists at `/`** — it 404s by design.
 
 ## Current Focus
 
