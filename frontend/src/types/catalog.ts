@@ -38,6 +38,9 @@ export interface Board {
   vendor?: string;
   platform: string;
   board_id: string;
+  pio_board?: string;
+  arduino_board_id?: string;
+  arduino_variant?: string;
   framework: string;
   chip_family: string;
   flash_size_mb?: number;
