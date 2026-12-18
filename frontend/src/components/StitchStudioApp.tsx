@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AIProviderSettings } from "@/components/AIProviderSettings";
 import { ComponentCatalog } from "@/components/ComponentCatalog";
 import { ESPFirmwareStudio } from "@/components/ESPFirmwareStudio";
@@ -23,6 +23,7 @@ import type {
   M5BurnerItem,
 } from "@/lib/studioApi";
 import { useAiSettings } from "@/lib/useAiSettings";
+import { API_ORIGIN } from "@/lib/useBuild";
 import type { Catalog, PresetRecipe } from "@/types/catalog";
 
 export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
@@ -69,6 +70,25 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
   const ai = useAiSettings();
   const board = liveCatalog.boards[boardId] ?? null;
 
+  useEffect(() => {
+    let cancelled = false;
+    const ctrl = new AbortController();
+    fetch(`${API_ORIGIN}/api/catalog`, { cache: "no-store", signal: ctrl.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((fresh: Catalog | null) => {
+        if (!cancelled && fresh && fresh.boards && Array.isArray(fresh.features)) {
+          setLiveCatalog(fresh);
+        }
+      })
+      .catch(() => {
+        // Keep initial SSR catalog when backend is restarting/unreachable.
+      });
+    return () => {
+      cancelled = true;
+      ctrl.abort();
+    };
+  }, []);
+
   const resolvedPins = useMemo(
     () => (board ? assignPins(liveCatalog, board, enabledFeatures, pins) : {}),
     [liveCatalog, board, enabledFeatures, pins],
@@ -92,7 +112,7 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
   function handleToggleFeature(featureId: string, next: boolean) {
     setEnabledFeatures((prev) =>
       next
-        ? enableFeature(catalog, prev, featureId)
+        ? enableFeature(liveCatalog, prev, featureId)
         : prev.filter((id) => id !== featureId),
     );
     setActivePresetId(null);
@@ -105,8 +125,8 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
       setEnabledFeatures((prev) => {
         let next = [...prev];
         for (const id of inferredIds) {
-          if (featureById(catalog, id)) {
-            next = enableFeature(catalog, next, id);
+          if (featureById(liveCatalog, id)) {
+            next = enableFeature(liveCatalog, next, id);
           }
         }
         return next;
@@ -118,13 +138,13 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
   }
 
   function handleApplyPreset(preset: PresetRecipe) {
-    if (catalog.boards[preset.board_id]) {
+    if (liveCatalog.boards[preset.board_id]) {
       setBoardId(preset.board_id);
     }
     let nextEnabled: string[] = [];
     for (const fid of preset.features) {
-      if (featureById(catalog, fid)) {
-        nextEnabled = enableFeature(catalog, nextEnabled, fid);
+      if (featureById(liveCatalog, fid)) {
+        nextEnabled = enableFeature(liveCatalog, nextEnabled, fid);
       }
     }
     setEnabledFeatures(nextEnabled);
