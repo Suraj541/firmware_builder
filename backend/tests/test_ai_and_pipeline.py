@@ -716,3 +716,56 @@ def test_cdc_on_boot_qemu_judgement():
     res_fail = sim_verify._judge_boot(loop_rom, "ESP32-S3", cdc_on_boot=True)
     assert res_fail.status == "failed"
 
+
+def test_catalog_438_plus_boards_seeed_xiao_and_dynamic_reload(tmp_path, monkeypatch):
+    catalog = compiler.load_catalog()
+    assert len(catalog["boards"]) >= 438
+
+    expected_xiao = (
+        ("seeed_xiao_esp32c3", "XIAO_ESP32C3", "ESP32-C3"),
+        ("xiao_esp32c5", "XIAO_ESP32C5", "ESP32-C5"),
+        ("seeed_xiao_esp32c6", "XIAO_ESP32C6", "ESP32-C6"),
+        ("seeed_xiao_esp32s3", "XIAO_ESP32S3", "ESP32-S3"),
+        ("xiao_esp32s3_plus", "XIAO_ESP32S3_PLUS", "ESP32-S3"),
+    )
+    for key, tag, family in expected_xiao:
+        assert key in catalog["boards"], f"missing Seeed XIAO board {key}"
+        b = catalog["boards"][key]
+        assert b["vendor"] == "Seeed Studio"
+        assert b["chip_family"] == family
+        assert tag in b["name"]
+        assert "seeed" in b["vendor"].lower() or "seeed" in b["name"].lower()
+        assert "xiao" in b["name"].lower() or "xiao" in b["board_id"].lower()
+
+    # Arduino variant builds for boards.txt-derived XIAO targets render cleanly
+    for bid, expected_env, expected_pio, expected_var in (
+        ("XIAO_ESP32C5", "xiao_esp32c5", "esp32-c5-devkitc-1", "XIAO_ESP32C5"),
+        ("XIAO_ESP32S3_PLUS", "xiao_esp32s3_plus", "seeed_xiao_esp32s3", "XIAO_ESP32S3_Plus"),
+    ):
+        req = compiler.BuildRequest(board_id=bid, features=["relay"], config={"relay_pin": 4})
+        resolved = compiler.resolve_request(req, catalog)
+        ini = compiler.render_platformio_ini(resolved, catalog)
+        assert f"[env:{expected_env}]" in ini
+        assert f"board = {expected_pio}" in ini
+        assert f"board_build.variant = {expected_var}" in ini
+
+    # Verify load_catalog() dynamically reloads on file change
+    cat_copy = json.loads(json.dumps(catalog))
+    tmp_cat = tmp_path / "features_catalog.json"
+    tmp_cat.write_text(json.dumps(cat_copy), encoding="utf-8")
+    monkeypatch.setattr(compiler, "CATALOG_PATH", tmp_cat)
+    monkeypatch.setattr(compiler, "_CATALOG_CACHE", None)
+
+    loaded1 = compiler.load_catalog()
+    assert "dynamic_test_board" not in loaded1["boards"]
+
+    cat_copy["boards"]["dynamic_test_board"] = dict(cat_copy["boards"]["esp32dev"])
+    cat_copy["boards"]["dynamic_test_board"]["board_id"] = "dynamic_test_board"
+    tmp_cat.write_text(json.dumps(cat_copy), encoding="utf-8")
+
+    resp = compiler.get_catalog()
+    assert resp.headers.get("cache-control") == "no-store"
+    reloaded = json.loads(resp.body)
+    assert "dynamic_test_board" in reloaded["boards"]
+
+
