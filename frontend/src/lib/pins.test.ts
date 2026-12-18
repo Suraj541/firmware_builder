@@ -16,6 +16,8 @@ import {
   requiredBy,
 } from "./pins.ts";
 
+import { validateValue } from "./validate.ts";
+
 const catalog = JSON.parse(
   readFileSync(new URL("../../../features_catalog.json", import.meta.url), "utf8"),
 ) as Catalog;
@@ -188,4 +190,36 @@ test("board vendor and native-USB chip compatibility filters", () => {
     filterCompatibleFeatures(catalog, xiao, ["m5_unified", "ir_remote", "usb_hid"]),
     ["ir_remote", "usb_hid"],
   );
+});
+
+test("assignPins honors built_in_pins.lora_cs=41, excludes uart0_reserved_gpio, and validateValue allows password quotes/backslashes", () => {
+  const xiao = catalog.boards.seeed_xiao_esp32s3;
+  const assigned = assignPins(
+    catalog,
+    xiao,
+    ["lora_radio", "dht22", "relay", "servo", "neopixel", "tft", "sd_logger"],
+    {},
+  );
+  assert.equal(assigned.lora_cs_pin, 41);
+  assert.ok(!Object.values(assigned).includes(43));
+  assert.ok(!Object.values(assigned).includes(44));
+  assert.deepEqual(
+    detectPinConflicts(
+      catalog,
+      xiao,
+      ["lora_radio", "dht22", "relay", "servo", "neopixel", "tft", "sd_logger"],
+      assigned,
+    ),
+    [],
+  );
+
+  // Explicit GPIO 44 stays valid for backward compatibility.
+  const explicit44 = assignPins(catalog, xiao, ["lora_radio"], { lora_cs_pin: 44 });
+  assert.equal(explicit44.lora_cs_pin, 44);
+  assert.deepEqual(detectPinConflicts(catalog, xiao, ["lora_radio"], explicit44), []);
+
+  // Quotes and backslashes pass wifi_pass/ota_password validation while still rejected on wifi_ssid.
+  assert.equal(validateValue("wifi_pass", 'P@ss"word\\123'), null);
+  assert.equal(validateValue("ota_password", 'P@ss"word\\123'), null);
+  assert.notEqual(validateValue("wifi_ssid", 'Bad"Ssid'), null);
 });
