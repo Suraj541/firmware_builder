@@ -303,6 +303,8 @@ def search_m5burner(
     category: Optional[str] = None,
     limit: int = 12,
     catalog: Optional[Dict[str, Any]] = None,
+    strict_board: bool = True,
+    sort_by: str = "rank",
 ) -> Dict[str, Any]:
     """Search and rank M5Burner firmwares by likes & downloads (zero `.bin` fetches)."""
     items, source = fetch_m5burner_catalog()
@@ -320,6 +322,7 @@ def search_m5burner(
                 item["description"],
                 item["author"],
                 item["category"],
+                item.get("github") or "",
                 " ".join(item.get("tags") or []),
             ]
         ).lower()
@@ -334,14 +337,24 @@ def search_m5burner(
         entry["source"] = source
         matched.append(entry)
 
-    # Filter strictly by board categories when enough board matches exist; otherwise keep best cross-board matches.
-    if preferred_cats and not explicit_cat:
+    # Filter strictly by board categories when strict_board is enabled and enough board matches exist.
+    if strict_board and preferred_cats and not explicit_cat:
         board_hits = [m for m in matched if m["board_match"]]
         if len(board_hits) >= min(limit, 3):
             matched = board_hits
 
-    matched.sort(key=lambda it: _rank_key(it, preferred_cats), reverse=True)
-    capped = matched[: max(1, min(limit, 50))]
+    if sort_by == "downloads":
+        matched.sort(
+            key=lambda it: (
+                int(it.get("downloads") or 0),
+                1 if it.get("board_match") else 0,
+                int(it.get("likes") or 0),
+            ),
+            reverse=True,
+        )
+    else:
+        matched.sort(key=lambda it: _rank_key(it, preferred_cats), reverse=True)
+    capped = matched[: max(1, min(limit, 200))]
     return {
         "source": source,
         "query": q,
@@ -452,16 +465,21 @@ def _deterministic_map_features(
     logs: List[str] = []
     unsupported_set = set(unsupported)
 
-    def add_feat(fid: str, reason: str) -> None:
+    def add_feat(fid: str, reason: str, *, explicit: bool = False) -> None:
         if fid not in by_id or fid in chosen:
             return
         if fid in unsupported_set:
             logs.append(f"Skipped '{fid}' (unsupported on {board['chip_family']}): {reason}")
             return
+        if not explicit:
+            compat_err = ai_validator.check_feature_compatibility(board, by_id[fid])
+            if compat_err:
+                logs.append(f"Skipped '{fid}' ({compat_err}): {reason}")
+                return
         chosen.append(fid)
 
     for fid in explicit_features:
-        add_feat(fid, "explicitly selected")
+        add_feat(fid, "explicitly selected", explicit=True)
 
     texts = list(functions)
     if custom_prompt:
@@ -512,9 +530,13 @@ def _synthesize_safe_config(
     catalog: Dict[str, Any],
     user_config: Dict[str, Any],
 ) -> Tuple[Dict[str, Any], List[str]]:
-    """Fill non-conflicting GPIOs and fallback service parameters when omitted."""
+    """Fill non-conflicting GPIOs and catalog defaults when omitted or empty ('')."""
     by_id = {f["id"]: f for f in catalog["features"]}
-    cfg: Dict[str, Any] = dict(user_config)
+    cfg: Dict[str, Any] = {
+        k: v
+        for k, v in user_config.items()
+        if v is not None and not (isinstance(v, str) and v.strip() == "")
+    }
     warnings: List[str] = []
 
     blocked = set(board.get("blocked_strapping_gpio", []))
@@ -524,79 +546,95 @@ def _synthesize_safe_config(
     i2c = board.get("default_i2c") or {}
     built_in = board.get("built_in_pins") or {}
 
-    used_pins = set()
-    for feat_id, sda_k, scl_k in (("oled", "oled_sda", "oled_scl"), ("bme280", "bme_sda", "bme_scl"), ("mpu6050", "mpu_sda", "mpu_scl")):
+    # 1) Assign shared I2C pins first so single-pin/CS peripherals never steal default SDA/SCL.
+    for feat_id, sda_k, scl_k in (
+        ("oled", "oled_sda", "oled_scl"),
+        ("bme280", "bme_sda", "bme_scl"),
+        ("mpu6050", "mpu_sda", "mpu_scl"),
+    ):
         if feat_id in feature_ids:
             if sda_k not in cfg and "sda" in i2c:
                 cfg[sda_k] = i2c["sda"]
             if scl_k not in cfg and "scl" in i2c:
                 cfg[scl_k] = i2c["scl"]
 
+    used_pins = set()
     for k, v in cfg.items():
-        if not isinstance(v, bool) and isinstance(v, int) and (
-            k.endswith("_pin") or k.endswith("_sda") or k.endswith("_scl")
-        ):
+        if not isinstance(v, bool) and isinstance(v, int) and ai_validator.is_pin_config_key(k):
             used_pins.add(v)
 
-    def next_free_output() -> Optional[int]:
-        for p in safe:
+    def pick_free(pool: Sequence[int], preferred: Optional[int] = None) -> Optional[int]:
+        if isinstance(preferred, int) and preferred in pool and preferred not in used_pins:
+            used_pins.add(preferred)
+            return preferred
+        for p in pool:
             if p not in used_pins:
                 used_pins.add(p)
                 return p
         return None
 
-    def next_free_input() -> Optional[int]:
-        for p in input_only + safe:
-            if p not in used_pins:
-                used_pins.add(p)
-                return p
-        return None
-
-    # Special board built-in IR pin preference
-    if "ir_remote" in feature_ids and "ir_tx_pin" not in cfg and "ir_rx_pin" not in cfg:
-        bi_ir = built_in.get("ir_tx")
-        if isinstance(bi_ir, int) and bi_ir not in used_pins and bi_ir not in blocked:
-            cfg["ir_tx_pin"] = bi_ir
-            used_pins.add(bi_ir)
-
+    field_meta: Dict[str, Dict[str, Any]] = {}
     required_fields: List[str] = []
+    optional_fields: List[str] = []
     for fid in feature_ids:
-        for req_k in by_id[fid].get("config_fields", []) or []:
+        feat = by_id[fid]
+        raw_meta = feat.get("config_field_meta") or {}
+        raw_defaults = feat.get("config_defaults") or {}
+        for req_k in feat.get("config_fields", []) or []:
             if req_k not in required_fields:
                 required_fields.append(req_k)
+            if isinstance(raw_meta.get(req_k), dict):
+                field_meta[req_k] = dict(raw_meta[req_k])
+            elif req_k in raw_defaults:
+                field_meta.setdefault(req_k, {"required": False, "default": raw_defaults[req_k]})
+        for opt_k in feat.get("optional_config_fields", []) or []:
+            if opt_k not in optional_fields and opt_k not in required_fields:
+                optional_fields.append(opt_k)
+            if isinstance(raw_meta.get(opt_k), dict):
+                field_meta.setdefault(opt_k, dict(raw_meta[opt_k]))
+            elif opt_k in raw_defaults:
+                field_meta.setdefault(opt_k, {"required": False, "default": raw_defaults[opt_k]})
 
-    service_defaults: Dict[str, Any] = {
-        "wifi_ssid": "ESP-Studio-Lab",
-        "wifi_pass": "configureme123",
-        "mqtt_broker": "test.mosquitto.org",
-        "mqtt_topic": "esp/studio/telemetry",
-        "webhook_url": "https://httpbin.org/post",
-        "ws_host": "echo.websocket.events",
-        "ota_hostname": "esp-firmware-studio",
-        "ota_password": "otapassword1",
-    }
-
-    auto_filled_secrets = []
-    for key in required_fields:
-        if key in cfg and str(cfg[key]).strip() != "":
+    # 2) Backfill non-pin catalog defaults (keeping truly required keys like wifi_ssid un-spoofed).
+    backfilled_defaults: List[str] = []
+    for key in required_fields + optional_fields:
+        if key in cfg or key == "lora_band" or ai_validator.is_pin_config_key(key):
             continue
-        if key == "ultrasonic_echo_pin":
-            pin = next_free_input()
-            if pin is not None:
-                cfg[key] = pin
-        elif key.endswith("_pin"):
-            pin = next_free_output()
-            if pin is not None:
-                cfg[key] = pin
-        elif key in service_defaults:
-            cfg[key] = service_defaults[key]
-            auto_filled_secrets.append(key)
+        default_val = field_meta.get(key, {}).get("default")
+        if default_val is not None:
+            cfg[key] = default_val
+            backfilled_defaults.append(key)
 
-    if auto_filled_secrets:
+    # 3) Auto-assign required & SPI CS pins first, keeping SPI CS lines distinct.
+    pin_targets: List[str] = [k for k in required_fields if ai_validator.is_pin_config_key(k)]
+    for opt_cs in ("lora_cs_pin", "sd_cs_pin"):
+        if opt_cs in optional_fields and opt_cs not in pin_targets:
+            pin_targets.append(opt_cs)
+
+    for key in pin_targets:
+        if key in cfg:
+            continue
+        meta_def = field_meta.get(key, {}).get("default")
+        pref = int(meta_def) if isinstance(meta_def, int) and not isinstance(meta_def, bool) else None
+        if key == "ultrasonic_echo_pin":
+            pin = pick_free(input_only + safe, preferred=pref)
+        else:
+            pin = pick_free(safe, preferred=pref)
+        if pin is not None:
+            cfg[key] = pin
+            backfilled_defaults.append(key)
+
+    # 4) Optional IR TX pin if built-in or a safe GPIO remains free.
+    if "ir_remote" in feature_ids and "ir_tx_pin" not in cfg and "ir_rx_pin" not in cfg:
+        bi_ir = built_in.get("ir_tx")
+        ir_pref = bi_ir if isinstance(bi_ir, int) else None
+        pin = pick_free(safe, preferred=ir_pref)
+        if pin is not None:
+            cfg["ir_tx_pin"] = pin
+
+    if backfilled_defaults:
         warnings.append(
-            "Using synthesis defaults for omitted field(s): "
-            + ", ".join(auto_filled_secrets)
-            + " (update before field deployment)"
+            "Applied catalog defaults for: " + ", ".join(backfilled_defaults)
         )
     return cfg, warnings
 
