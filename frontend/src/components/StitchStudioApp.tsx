@@ -8,7 +8,15 @@ import { QEMUSimulator } from "@/components/QEMUSimulator";
 import { StitchHeader } from "@/components/StitchHeader";
 import type { WorkspaceTab } from "@/components/StitchHeader";
 import { WebUSBFlasher } from "@/components/WebUSBFlasher";
-import { ALL_PIN_KEYS, assignPins, enableFeature, featureById } from "@/lib/pins";
+import {
+  ALL_PIN_KEYS,
+  assignPins,
+  enableFeature,
+  featureById,
+  featureCompatibilityError,
+  filterCompatibleFeatures,
+  isPinConfigKey,
+} from "@/lib/pins";
 import {
   INITIAL_5_STAGES,
   saveCustomModule,
@@ -78,6 +86,12 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
       .then((fresh: Catalog | null) => {
         if (!cancelled && fresh && fresh.boards && Array.isArray(fresh.features)) {
           setLiveCatalog(fresh);
+          const nextBoard = fresh.boards[boardId] ?? null;
+          if (nextBoard) {
+            setEnabledFeatures((prev) =>
+              filterCompatibleFeatures(fresh, nextBoard, prev),
+            );
+          }
         }
       })
       .catch(() => {
@@ -104,15 +118,29 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
 
   function handleSelectBoard(nextBoardId: string) {
     setBoardId(nextBoardId);
+    const nextBoard = liveCatalog.boards[nextBoardId] ?? null;
+    setEnabledFeatures((prev) =>
+      filterCompatibleFeatures(liveCatalog, nextBoard, prev),
+    );
     setPins({});
     setActivePresetId(null);
     resetRunOutput();
   }
 
   function handleToggleFeature(featureId: string, next: boolean) {
+    if (next) {
+      const feat = featureById(liveCatalog, featureId);
+      if (!feat || featureCompatibilityError(board, feat) !== null) {
+        return;
+      }
+    }
     setEnabledFeatures((prev) =>
       next
-        ? enableFeature(liveCatalog, prev, featureId)
+        ? filterCompatibleFeatures(
+            liveCatalog,
+            board,
+            enableFeature(liveCatalog, prev, featureId),
+          )
         : prev.filter((id) => id !== featureId),
     );
     setActivePresetId(null);
@@ -125,11 +153,12 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
       setEnabledFeatures((prev) => {
         let next = [...prev];
         for (const id of inferredIds) {
-          if (featureById(liveCatalog, id)) {
+          const feat = featureById(liveCatalog, id);
+          if (feat && featureCompatibilityError(board, feat) === null) {
             next = enableFeature(liveCatalog, next, id);
           }
         }
-        return next;
+        return filterCompatibleFeatures(liveCatalog, board, next);
       });
     }
     setActivePresetId(null);
@@ -138,16 +167,18 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
   }
 
   function handleApplyPreset(preset: PresetRecipe) {
+    const targetBoard = liveCatalog.boards[preset.board_id] ?? board;
     if (liveCatalog.boards[preset.board_id]) {
       setBoardId(preset.board_id);
     }
     let nextEnabled: string[] = [];
     for (const fid of preset.features) {
-      if (featureById(liveCatalog, fid)) {
+      const feat = featureById(liveCatalog, fid);
+      if (feat && featureCompatibilityError(targetBoard, feat) === null) {
         nextEnabled = enableFeature(liveCatalog, nextEnabled, fid);
       }
     }
-    setEnabledFeatures(nextEnabled);
+    setEnabledFeatures(filterCompatibleFeatures(liveCatalog, targetBoard, nextEnabled));
 
     const nextPins: Record<string, number> = {};
     const nextConfig: Record<string, string> = {};
@@ -176,24 +207,53 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
   }
 
   function buildOutboundConfig(): Record<string, string | number | boolean> {
+    const NUMERIC_FIELDS = new Set([
+      "mqtt_port",
+      "webhook_interval_ms",
+      "ws_port",
+      "esp_now_channel",
+      "oled_refresh_ms",
+      "ultrasonic_max_cm",
+      "servo_min_us",
+      "servo_max_us",
+      "servo_default_deg",
+      "neopixel_count",
+      "neopixel_brightness",
+      "ota_port",
+      "deep_sleep_seconds",
+      "sd_log_interval_ms",
+      "m5_refresh_ms",
+      "net_scan_interval_ms",
+      "net_scan_ble_ms",
+      "espnow_mesh_channel",
+      "espnow_mesh_interval_ms",
+      "lora_freq_mhz",
+      "lora_interval_ms",
+      "web_portal_port",
+    ]);
     const outboundConfig: Record<string, string | number | boolean> = {};
     for (const fid of enabledFeatures) {
       const feat = featureById(liveCatalog, fid);
       if (!feat) continue;
-      for (const k of feat.config_fields ?? []) {
-        if (k in resolvedPins) outboundConfig[k] = resolvedPins[k];
-        else if (config[k] !== undefined && config[k] !== "") {
-          outboundConfig[k] = config[k];
-        }
-      }
-      for (const k of feat.optional_config_fields ?? []) {
-        if (k in resolvedPins) outboundConfig[k] = resolvedPins[k];
-        else if (config[k] !== undefined && config[k] !== "") {
+      for (const k of [
+        ...(feat.config_fields ?? []),
+        ...(feat.optional_config_fields ?? []),
+      ]) {
+        if (k in resolvedPins) {
+          outboundConfig[k] = resolvedPins[k];
+        } else if (config[k] !== undefined && config[k] !== "") {
           const raw = config[k].trim();
-          const asNum = Number(raw);
-          outboundConfig[k] = /^-?\d+$/.test(raw) ? asNum : raw;
+          if (raw === "") continue;
+          if ((isPinConfigKey(k) || NUMERIC_FIELDS.has(k)) && /^-?\d+(?:\.\d+)?$/.test(raw)) {
+            outboundConfig[k] = k === "lora_freq_mhz" ? Number(raw) : parseInt(raw, 10);
+          } else {
+            outboundConfig[k] = raw;
+          }
         }
       }
+    }
+    for (const [pk, pv] of Object.entries(resolvedPins)) {
+      if (!(pk in outboundConfig)) outboundConfig[pk] = pv;
     }
     return outboundConfig;
   }
@@ -341,7 +401,7 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
         setStages((prev) =>
           prev.map((st) =>
             st.status === "running"
-              ? { ...st, status: "error", summary: msg.split("\n")[0] ?? "Failed" }
+              ? { ...st, status: "error", summary: msg || "Failed" }
               : st,
           ),
         );
