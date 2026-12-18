@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { featureCompatibilityError } from "@/lib/pins";
 import { searchM5Burner } from "@/lib/studioApi";
 import type { M5BurnerItem } from "@/lib/studioApi";
 import type { Board, Feature } from "@/types/catalog";
@@ -48,6 +49,7 @@ const FEATURE_TO_MKT_CAT: Record<string, MarketplaceCategory> = {
   web_portal: "Web & Storage",
   sd_logger: "Web & Storage",
   deep_sleep: "M5Stack Hardware",
+  usb_hid: "Sensors & UI",
 };
 
 const ESTIMATED_KB: Record<string, string> = {
@@ -71,6 +73,7 @@ const ESTIMATED_KB: Record<string, string> = {
   espnow_mesh: "+34 KB",
   lora_radio: "+48 KB",
   web_portal: "+84 KB",
+  usb_hid: "+18 KB",
 };
 
 export interface ComponentCatalogProps {
@@ -424,10 +427,15 @@ export function ComponentCatalog({
           {filteredDrivers.map((feat) => {
             const added = enabledFeatures.includes(feat.id);
             const mktCat = FEATURE_TO_MKT_CAT[feat.id] ?? "Sensors & UI";
+            const compatErr = featureCompatibilityError(board, feat);
             return (
               <article
                 key={feat.id}
-                className="h-full bg-dark-surface-container border border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col justify-between gap-gutter-md"
+                className={`h-full bg-dark-surface-container border rounded-lg p-gutter-lg flex flex-col justify-between gap-gutter-md ${
+                  compatErr
+                    ? "border-blocked/40 opacity-75"
+                    : "border-dark-outline-variant"
+                }`}
               >
                 <div className="flex flex-col gap-gutter-sm">
                   <header className="flex items-start justify-between gap-gutter-sm">
@@ -448,6 +456,12 @@ export function ComponentCatalog({
                     {feat.description ?? feat.notes ?? `Compiled with -D${feat.flag}`}
                   </p>
 
+                  {compatErr ? (
+                    <div className="px-gutter-sm py-1 rounded bg-blocked-container/40 border border-blocked/50 font-mono text-[11px] text-on-blocked-container">
+                      Incompatible: {compatErr}
+                    </div>
+                  ) : null}
+
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="px-gutter-sm py-0.5 rounded bg-dark-surface-container-lowest border border-dark-outline-variant font-mono text-mono-sm text-dark-on-surface-variant">
                       {mktCat}
@@ -455,6 +469,14 @@ export function ComponentCatalog({
                     <span className="px-gutter-sm py-0.5 rounded bg-dark-surface-container-lowest border border-dark-outline-variant font-mono text-mono-sm text-dark-primary">
                       {feat.flag}
                     </span>
+                    {(feat.allowed_vendors ?? []).map((v) => (
+                      <span
+                        key={v}
+                        className="px-gutter-sm py-0.5 rounded bg-caution-container text-on-caution-container font-mono text-mono-sm"
+                      >
+                        vendor: {v}
+                      </span>
+                    ))}
                     {(feat.requires ?? []).map((dep) => (
                       <span
                         key={dep}
@@ -472,14 +494,22 @@ export function ComponentCatalog({
                   </span>
                   <button
                     type="button"
+                    disabled={Boolean(compatErr)}
+                    title={compatErr ?? undefined}
                     onClick={() => onToggleFeature(feat.id, !added)}
                     className={`px-gutter-md py-1.5 rounded-md font-label text-label-sm transition-colors duration-state-change shrink-0 ${
-                      added
-                        ? "bg-safe-container text-on-safe-container"
-                        : "bg-dark-primary text-dark-on-primary hover:bg-dark-secondary"
+                      compatErr
+                        ? "bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface-variant cursor-not-allowed opacity-60"
+                        : added
+                          ? "bg-safe-container text-on-safe-container"
+                          : "bg-dark-primary text-dark-on-primary hover:bg-dark-secondary"
                     }`}
                   >
-                    {added ? "Added to Mixer" : "Add to Mixer"}
+                    {compatErr
+                      ? "Incompatible"
+                      : added
+                        ? "Added to Mixer"
+                        : "Add to Mixer"}
                   </button>
                 </footer>
               </article>
