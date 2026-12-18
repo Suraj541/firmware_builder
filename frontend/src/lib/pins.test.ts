@@ -14,6 +14,7 @@ import {
   pinOptions,
   reconcilePins,
   requiredBy,
+  resolvePresetPins,
 } from "./pins.ts";
 
 import { validateValue } from "./validate.ts";
@@ -223,3 +224,38 @@ test("assignPins honors built_in_pins.lora_cs=41, excludes uart0_reserved_gpio, 
   assert.equal(validateValue("ota_password", 'P@ss"word\\123'), null);
   assert.notEqual(validateValue("wifi_ssid", 'Bad"Ssid'), null);
 });
+test("resolvePresetPins lets built_in_pins win over a generic preset default", () => {
+  const xiao = catalog.boards.seeed_xiao_esp32s3;
+  const preset = (catalog.presets ?? []).find(
+    (p) => p.id === "espnow_lora_mesh_sensor_node",
+  );
+  assert.ok(preset, "catalog must include the ESP-NOW / LoRa Mesh preset");
+
+  // The preset ships a generic lora_cs_pin of 44 (UART0 on this board); the
+  // board documents built_in_pins.lora_cs = 41, which must take priority.
+  const presetPins: Record<string, number> = {};
+  for (const [k, v] of Object.entries(preset.default_config ?? {})) {
+    if (typeof v === "number" && k.endsWith("_pin")) presetPins[k] = v;
+  }
+  assert.equal(presetPins.lora_cs_pin, 41);
+
+  const resolved = resolvePresetPins(catalog, xiao, presetPins);
+  assert.equal(resolved.lora_cs_pin, 41);
+
+  // Even if an older catalog still says 44, the board's built-in pin wins.
+  const legacy = resolvePresetPins(catalog, xiao, { ...presetPins, lora_cs_pin: 44 });
+  assert.equal(legacy.lora_cs_pin, 41);
+
+  // No assigned preset pin may land on a UART0-reserved GPIO.
+  const uart0 = new Set(xiao.uart0_reserved_gpio ?? []);
+  assert.deepEqual(
+    Object.entries(resolved).filter(([, pin]) => uart0.has(pin)),
+    [],
+  );
+
+  // And the preset resolves cleanly through assignPins with no conflicts.
+  const assigned = assignPins(catalog, xiao, preset.features, resolved);
+  assert.equal(assigned.lora_cs_pin, 41);
+  assert.deepEqual(detectPinConflicts(catalog, xiao, preset.features, assigned), []);
+});
+
