@@ -234,6 +234,10 @@ def is_custom_forge_needed(
     low = (function_text or "").strip().lower()
     if not low:
         return False
+    # Exact built-in catalog module IDs or display names never need custom forging.
+    for feat in catalog.get("features") or []:
+        if low == feat["id"].lower() or low == feat["name"].lower():
+            return False
     # Check custom/unlisted keywords that deserve dedicated forged modules even if
     # an overlapping word like "wifi" or "ble" appears alongside them.
     custom_signals = (
@@ -246,7 +250,7 @@ def is_custom_forge_needed(
         "sub-ghz",
         "subghz",
         "ducky",
-        "usb hid",
+        "badusb",
         "pcap",
         "probe monitor",
         "gatt",
@@ -270,9 +274,9 @@ def make_module_slug(requested_function: str) -> str:
         return "bus_pirate_cli"
     if "cc1101" in low or "sub-ghz" in low or "subghz" in low:
         return "cc1101_analyzer"
-    if "ducky" in low or "usb hid" in low:
+    if "ducky" in low or "usb hid" in low or "badusb" in low:
         return "usb_hid_ducky"
-    if "pcap" in low or "probe monitor" in low:
+    if any(k in low for k in ("pcap", "probe monitor", "probe sniffer", "pineap", "deauth", "handshake")):
         return "wifi_pcap_monitor"
     if "gatt" in low:
         return "ble_gatt_enum"
@@ -291,51 +295,76 @@ def lookup_github_reference(
     requested_function: str,
     board_id: Optional[str],
     catalog: Dict[str, Any],
+    *,
+    explicit_github_url: Optional[str] = None,
+    source_firmware_name: Optional[str] = None,
+    source_author: Optional[str] = None,
+    downloads: Optional[int] = None,
 ) -> Tuple[Dict[str, Any], List[str], List[str], List[str]]:
     """Step 1: Search M5Burner feed + OSS repos for a GitHub URL and extract tree/platformio context."""
     logs: List[str] = []
     fn_low = (requested_function or "").lower()
 
-    # 1. Search M5Burner catalog (local cache + live feed) ranked by downloads & likes
-    search_res = m5burner_ai.search_m5burner(
-        q=requested_function,
-        board_id=board_id,
-        limit=10,
-        catalog=catalog,
-    )
-    with_github = [it for it in search_res["items"] if it.get("github")]
-
     chosen_ref: Optional[Dict[str, Any]] = None
     default_libs: List[str] = []
     hint_files: List[str] = []
 
-    # Check if an explicit OSS template match fits even more accurately (e.g. Bruce / Bus Pirate / Evil-M5 / Marauder)
-    for keywords, oss in _KNOWN_OSS_REFERENCES:
-        if any(k in fn_low for k in keywords):
-            # Prefer a live M5Burner entry from that repo if present so downloads/likes come from the catalog
-            repo_lower = oss["github"].lower()
-            matching_m5 = next(
-                (it for it in with_github if it["github"].lower().startswith(repo_lower)),
-                None,
-            )
-            chosen_ref = dict(matching_m5) if matching_m5 else dict(oss)
-            default_libs = list(oss.get("default_lib_deps") or [])
-            hint_files = list(oss.get("hint_files") or [])
-            break
-
-    if chosen_ref is None and with_github:
-        chosen_ref = dict(with_github[0])
-    elif chosen_ref is None:
+    sanitized_explicit_gh = m5burner_ai._sanitize_github_url(explicit_github_url)
+    if sanitized_explicit_gh:
         chosen_ref = {
-            "name": "Bruce Firmware Reference",
-            "author": "BruceDevices",
-            "github": "https://github.com/BruceDevices/firmware",
-            "downloads": 152492,
+            "name": (source_firmware_name or requested_function)[:100],
+            "author": (source_author or "Community")[:60],
+            "github": sanitized_explicit_gh,
+            "downloads": max(0, int(downloads or 0)),
             "likes": None,
-            "category": "stickc",
-            "description": "Open-source ESP32 modular firmware reference architecture.",
+            "category": "custom",
+            "description": f"Parent firmware GitHub reference for {requested_function[:120]}",
         }
-        hint_files = ["platformio.ini", "src/main.cpp"]
+        repo_lower = sanitized_explicit_gh.lower()
+        for keywords, oss in _KNOWN_OSS_REFERENCES:
+            if repo_lower.startswith(oss["github"].lower()) or any(k in fn_low for k in keywords):
+                default_libs = list(oss.get("default_lib_deps") or [])
+                hint_files = list(oss.get("hint_files") or [])
+                break
+        if not hint_files:
+            hint_files = ["platformio.ini", "src/main.cpp"]
+    else:
+        # 1. Search M5Burner catalog (local cache + live feed) ranked by downloads & likes
+        search_res = m5burner_ai.search_m5burner(
+            q=requested_function,
+            board_id=board_id,
+            limit=10,
+            catalog=catalog,
+        )
+        with_github = [it for it in search_res["items"] if it.get("github")]
+
+        # Check if an explicit OSS template match fits even more accurately (e.g. Bruce / Bus Pirate / Evil-M5 / Marauder)
+        for keywords, oss in _KNOWN_OSS_REFERENCES:
+            if any(k in fn_low for k in keywords):
+                # Prefer a live M5Burner entry from that repo if present so downloads/likes come from the catalog
+                repo_lower = oss["github"].lower()
+                matching_m5 = next(
+                    (it for it in with_github if it["github"].lower().startswith(repo_lower)),
+                    None,
+                )
+                chosen_ref = dict(matching_m5) if matching_m5 else dict(oss)
+                default_libs = list(oss.get("default_lib_deps") or [])
+                hint_files = list(oss.get("hint_files") or [])
+                break
+
+        if chosen_ref is None and with_github:
+            chosen_ref = dict(with_github[0])
+        elif chosen_ref is None:
+            chosen_ref = {
+                "name": "Bruce Firmware Reference",
+                "author": "BruceDevices",
+                "github": "https://github.com/BruceDevices/firmware",
+                "downloads": 152492,
+                "likes": None,
+                "category": "stickc",
+                "description": "Open-source ESP32 modular firmware reference architecture.",
+            }
+            hint_files = ["platformio.ini", "src/main.cpp"]
 
     gh_url = m5burner_ai._sanitize_github_url(chosen_ref.get("github"))
     logs.append(
@@ -486,7 +515,10 @@ def _deterministic_forged_template(
     raw_cs = tft_cfg.get("cs")
     built_in_cs = int(raw_cs) if raw_cs is not None else int(safe_list[0])
 
-    if slug == "js_interpreter":
+    base_slug = make_module_slug(requested_function)
+    template_kind = base_slug if slug.startswith(base_slug) else slug
+
+    if template_kind == "js_interpreter":
         code = f"""#pragma once
 // Reference: {github_url or 'ESP Firmware Studio JS Engine'}
 #include <Arduino.h>
@@ -564,7 +596,7 @@ inline void {tick_fn}() {{
             "description": "Lightweight non-blocking embedded JS command & GPIO REPL.",
         }
 
-    if slug == "bus_pirate_cli":
+    if template_kind == "bus_pirate_cli":
         code = f"""#pragma once
 // Reference: {github_url or 'ESP32 Bus Pirate'}
 #include <Arduino.h>
@@ -646,7 +678,7 @@ inline void {tick_fn}() {{
             "description": "Interactive Bus Pirate style I2C/SPI/UART Serial probe CLI.",
         }
 
-    if slug == "cc1101_analyzer":
+    if template_kind == "cc1101_analyzer":
         code = f"""#pragma once
 // Reference: {github_url or 'CC1101 Sub-GHz Analyzer'}
 #include <Arduino.h>
@@ -694,7 +726,8 @@ inline void {tick_fn}() {{
             "description": "Sub-GHz CC1101 SPI band sweep & carrier register monitor.",
         }
 
-    if slug == "usb_hid_ducky":
+    if template_kind == "usb_hid_ducky":
+        hid_guard = f"CUSTOM_HID_USB_ACTIVE_{slug.upper()}"
         code = f"""#pragma once
 // Reference: {github_url or 'USB HID DuckyScript Runner'}
 #include <Arduino.h>
@@ -706,21 +739,21 @@ inline void {tick_fn}() {{
   #if defined(__has_include) && __has_include(<USBHIDKeyboard.h>)
     #include <USB.h>
     #include <USBHIDKeyboard.h>
-    #define CUSTOM_HID_USB_ACTIVE 1
+    #define {hid_guard} 1
   #endif
 #endif
 
 namespace {ns} {{
 
 static uint32_t g_last_tick = 0;
-#ifdef CUSTOM_HID_USB_ACTIVE
+#ifdef {hid_guard}
 static USBHIDKeyboard g_kbd;
 #endif
 
 inline void execute_ducky_line(const char *line) {{
   if (!line || !*line) return;
   if (strncmp(line, "STRING ", 7) == 0) {{
-#ifdef CUSTOM_HID_USB_ACTIVE
+#ifdef {hid_guard}
     g_kbd.print(line + 7);
 #else
     Serial.printf("[ducky-dryrun] STRING %s\\n", line + 7);
@@ -731,7 +764,7 @@ inline void execute_ducky_line(const char *line) {{
 }}
 
 inline void {init_fn}() {{
-#ifdef CUSTOM_HID_USB_ACTIVE
+#ifdef {hid_guard}
   g_kbd.begin();
   USB.begin();
   Serial.println(F("[{ns}] Native USB HID DuckyScript engine active"));
@@ -758,16 +791,17 @@ inline void {tick_fn}() {{
             "description": "Native USB HID DuckyScript parser & safe dry-run engine.",
         }
 
-    if slug == "wifi_pcap_monitor":
+    if template_kind == "wifi_pcap_monitor":
+        wifi_guard = f"CUSTOM_PCAP_WIFI_OK_{slug.upper()}"
         code = f"""#pragma once
 // Reference: {github_url or 'Wi-Fi Probe & PCAP Monitor'}
 #include <Arduino.h>
 #include "device_state.h"
 
-#if defined(ESP32) && !defined(CONFIG_IDF_TARGET_ESP32H2)
+#if defined(ESP32) && !defined(CONFIG_IDF_TARGET_ESP32H2) && !defined(CONFIG_IDF_TARGET_ESP32P4)
   #include <WiFi.h>
   #include <esp_wifi.h>
-  #define CUSTOM_PCAP_WIFI_OK 1
+  #define {wifi_guard} 1
 #endif
 
 #ifdef {macro}
@@ -778,7 +812,7 @@ static volatile uint32_t g_mgmt_frames = 0;
 static uint8_t g_channel = 1;
 static uint32_t g_last_hop = 0;
 
-#ifdef CUSTOM_PCAP_WIFI_OK
+#ifdef {wifi_guard}
 static inline void IRAM_ATTR on_promisc_rx(void *buf, wifi_promiscuous_pkt_type_t type) {{
   (void)buf;
   if (type == WIFI_PKT_MGMT) {{
@@ -789,8 +823,8 @@ static inline void IRAM_ATTR on_promisc_rx(void *buf, wifi_promiscuous_pkt_type_
 
 inline void {init_fn}() {{
   g_last_hop = millis();
-#ifdef CUSTOM_PCAP_WIFI_OK
-  WiFi.mode(WIFI_STA);
+#ifdef {wifi_guard}
+  WiFi.enableSTA(true);
   esp_wifi_set_promiscuous(true);
   esp_wifi_set_promiscuous_rx_cb(&on_promisc_rx);
   Serial.println(F("[{ns}] Wi-Fi PCAP management frame monitor active"));
@@ -803,9 +837,11 @@ inline void {tick_fn}() {{
   uint32_t now = millis();
   if (now - g_last_hop < 2000UL) return;
   g_last_hop = now;
-#ifdef CUSTOM_PCAP_WIFI_OK
-  g_channel = (g_channel % 11) + 1;
-  esp_wifi_set_channel(g_channel, WIFI_SECOND_CHAN_NONE);
+#ifdef {wifi_guard}
+  if ((WiFi.getMode() & WIFI_MODE_AP) == 0) {{
+    g_channel = (g_channel % 11) + 1;
+    esp_wifi_set_channel(g_channel, WIFI_SECOND_CHAN_NONE);
+  }}
   Serial.printf("[pcap] ch=%u mgmt_frames=%lu\\n",
                 g_channel, static_cast<unsigned long>(g_mgmt_frames));
 #endif
@@ -819,6 +855,65 @@ inline void {tick_fn}() {{
             "code": code,
             "lib_deps": [],
             "description": "Authorized IEEE 802.11 management/probe frame counter with channel hop.",
+        }
+
+    if template_kind == "ble_gatt_enum":
+        ble_guard = f"CUSTOM_BLE_GATT_OK_{slug.upper()}"
+        code = f"""#pragma once
+// Reference: {github_url or 'BLE GATT Service Enumerator'}
+#include <Arduino.h>
+#include "device_state.h"
+
+#if defined(ESP32) && !defined(ESP8266) && !defined(CONFIG_IDF_TARGET_ESP32S2) && !defined(CONFIG_IDF_TARGET_ESP32P4)
+  #include <BLE.h>
+  #define {ble_guard} 1
+#endif
+
+#ifdef {macro}
+
+namespace {ns} {{
+
+static uint32_t g_last_scan = 0;
+static uint32_t g_seen_devices = 0;
+
+inline void {init_fn}() {{
+  g_last_scan = millis();
+#ifdef {ble_guard}
+  BTStatus st = BLE.begin("");
+  Serial.printf("[{ns}] BLE GATT enumerator ready (status=%d)\\n", static_cast<int>(st));
+#else
+  Serial.println(F("[{ns}] BLE radio unavailable on target SoC"));
+#endif
+}}
+
+inline void {tick_fn}() {{
+  uint32_t now = millis();
+  if (now - g_last_scan < 8000UL) return;
+  g_last_scan = now;
+#ifdef {ble_guard}
+  BLEScan scanner = BLE.getScan();
+  if (scanner && !scanner.isScanning()) {{
+    BLEScan::Results res = scanner.getResults();
+    g_seen_devices = static_cast<uint32_t>(res.size());
+    device_state::state().ble_device_count = static_cast<uint16_t>(g_seen_devices);
+    scanner.clearResults();
+    scanner.setActiveScan(true);
+    scanner.start(2000, false);
+  }}
+  Serial.printf("[ble_gatt] cached_devices=%lu heap=%lu\\n",
+                static_cast<unsigned long>(g_seen_devices),
+                static_cast<unsigned long>(ESP.getFreeHeap()));
+#endif
+}}
+
+}}  // namespace {ns}
+
+#endif
+"""
+        return {
+            "code": code,
+            "lib_deps": [],
+            "description": "Non-blocking BLE advertisement & GATT service inspector.",
         }
 
     # Generic clean custom driver (BLE GATT enumerator / arbitrary custom feature)
@@ -888,9 +983,14 @@ def synthesize_custom_module(
     discovered_libs: Sequence[str],
     custom_rule_prompt: Optional[str] = None,
     creds: Optional[ai_validator.AiCredentials] = None,
+    slug_override: Optional[str] = None,
 ) -> Tuple[Dict[str, Any], List[str]]:
     """Step 2: Synthesize standalone `custom_<slug>_mod.h` + validated `lib_deps`."""
-    slug = make_module_slug(requested_function)
+    slug = (
+        slug_override
+        if (slug_override and _RE_SLUG.fullmatch(slug_override))
+        else make_module_slug(requested_function)
+    )
     macro = f"FEATURE_CUSTOM_{slug.upper()}"
     ns = f"custom_{slug}_mod"
     init_fn = f"init_{slug}"
@@ -1129,6 +1229,96 @@ def forge_compile_and_heal(
                     "note": fix_note,
                     "slug": current["slug"],
                 })
+
+    if last_exc is not None:
+        raise last_exc
+    raise RuntimeError("Self-healing forge exited without result")
+
+
+def forge_compile_and_heal_many(
+    *,
+    compile_fn: Callable[..., Tuple[str, Dict[str, Any]]],
+    resolved: Any,
+    catalog: Dict[str, Any],
+    forged_modules: Sequence[Dict[str, Any]],
+    custom_header_source: Optional[str] = None,
+    creds: Optional[ai_validator.AiCredentials] = None,
+    max_retries: int = MAX_SELF_HEAL_RETRIES,
+    on_progress: Optional[Callable[[str, Dict[str, Any]], None]] = None,
+    emit: Optional[Callable[[Dict[str, Any]], None]] = None,
+) -> Tuple[str, Dict[str, Any], List[Dict[str, Any]], List[str]]:
+    """Compile & QEMU-verify one or more forged modules together with up to 3 self-healing retries."""
+    retries = max(0, min(int(max_retries), MAX_SELF_HEAL_RETRIES))
+    current_list: List[Dict[str, Any]] = [dict(m) for m in forged_modules]
+    repair_logs: List[str] = []
+    last_exc: Optional[Exception] = None
+
+    for attempt in range(1, retries + 2):
+        try:
+            if emit:
+                emit({
+                    "type": "forge_attempt",
+                    "attempt": attempt,
+                    "max_attempts": retries + 1,
+                    "slug": ",".join(m["slug"] for m in current_list),
+                    "lib_deps": [lib for m in current_list for lib in (m.get("lib_deps") or [])],
+                })
+            job_id, simulation = compile_fn(
+                resolved,
+                catalog,
+                custom_header_source=custom_header_source,
+                forged_modules=current_list,
+                on_progress=on_progress,
+            )
+            slugs_str = ", ".join(f"custom_{m['slug']}_mod.h" for m in current_list)
+            repair_logs.append(
+                f"Attempt {attempt}/{retries + 1}: pio compile + QEMU verified {slugs_str}"
+            )
+            healed_out: List[Dict[str, Any]] = []
+            for m in current_list:
+                m_copy = dict(m)
+                m_copy["attempts"] = attempt
+                m_copy["repair_logs"] = list(repair_logs)
+                healed_out.append(m_copy)
+            return job_id, simulation, healed_out, repair_logs
+        except Exception as exc:  # BuildFailure or test stub error
+            last_exc = exc
+            err_msg = getattr(exc, "log", None) or str(exc)
+            repair_logs.append(f"Attempt {attempt}/{retries + 1} failed: {str(exc)[:140]}")
+            if attempt > retries:
+                break
+
+            # Heal any module implicated in the error log, or all modules with external deps/AI code.
+            next_list: List[Dict[str, Any]] = []
+            for mod in current_list:
+                slug = mod["slug"]
+                implicated = (
+                    len(current_list) == 1
+                    or slug in err_msg
+                    or bool(mod.get("lib_deps"))
+                    or bool(mod.get("ai_used"))
+                    or attempt >= 2
+                )
+                if implicated:
+                    healed_mod, fix_note = _attempt_self_heal(
+                        module=mod,
+                        error_log=err_msg,
+                        attempt=attempt,
+                        board=resolved.board,
+                        creds=creds,
+                    )
+                    next_list.append(healed_mod)
+                    repair_logs.append(f"Self-heal repair #{attempt} ({slug}): {fix_note}")
+                    if emit:
+                        emit({
+                            "type": "forge_heal",
+                            "attempt": attempt,
+                            "note": fix_note,
+                            "slug": slug,
+                        })
+                else:
+                    next_list.append(mod)
+            current_list = next_list
 
     if last_exc is not None:
         raise last_exc
