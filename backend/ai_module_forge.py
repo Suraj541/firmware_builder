@@ -996,9 +996,10 @@ def synthesize_custom_module(
     init_fn = f"init_{slug}"
     tick_fn = f"tick_{slug}"
     logs: List[str] = []
+    clean_gh_url = re.sub(r"[\r\n]+", " ", str(github_ref.get("github") or "")).strip()
 
     fallback = _deterministic_forged_template(
-        slug, requested_function, board, str(github_ref.get("github") or "")
+        slug, requested_function, board, clean_gh_url
     )
     libs: List[str] = []
     for raw in list(discovered_libs) + list(fallback.get("lib_deps") or []):
@@ -1073,12 +1074,16 @@ def synthesize_custom_module(
         except ValueError as exc:
             logs.append(f"AI synthesis fallback triggered ({exc})")
     else:
-        logs.append(f"Deterministic OSS forge built custom_{slug}_mod.h using {github_ref.get('github') or 'local specs'}")
+        logs.append(f"Deterministic OSS forge built custom_{slug}_mod.h using {clean_gh_url or 'local specs'}")
 
     final_validated = validate_forged_header(code, slug)
     if final_validated is None:
         final_validated = validate_forged_header(fallback["code"], slug) or fallback["code"]
         libs = list(fallback.get("lib_deps") or [])
+
+    logs.append(
+        f"[forge] Generated src/modules/custom_{slug}_mod.h (ref: {clean_gh_url or 'cached'})"
+    )
 
     return (
         {
@@ -1094,7 +1099,7 @@ def synthesize_custom_module(
             "code": final_validated,
             "lib_deps": libs,
             "description": description,
-            "github_url": str(github_ref.get("github") or ""),
+            "github_url": clean_gh_url,
             "github_reference": github_ref,
             "github_files": list(github_files),
             "ai_used": ai_used,
