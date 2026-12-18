@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AIProviderSettings } from "@/components/AIProviderSettings";
 import { ComponentCatalog } from "@/components/ComponentCatalog";
 import { ESPFirmwareStudio } from "@/components/ESPFirmwareStudio";
+import { M5BurnerSplitter } from "@/components/M5BurnerSplitter";
 import { QEMUSimulator } from "@/components/QEMUSimulator";
 import { StitchHeader } from "@/components/StitchHeader";
 import type { WorkspaceTab } from "@/components/StitchHeader";
@@ -22,6 +23,7 @@ import {
   saveCustomModule,
   streamAiDiscoverAndMerge,
   streamAiForgeModule,
+  streamMergeSelectedFunctions,
 } from "@/lib/studioApi";
 import type {
   BackendStage,
@@ -29,6 +31,8 @@ import type {
   ForgeLiveInfo,
   ForgedModuleMeta,
   M5BurnerItem,
+  SplitFunctionItem,
+  StreamCallbacks,
 } from "@/lib/studioApi";
 import { useAiSettings } from "@/lib/useAiSettings";
 import { API_ORIGIN } from "@/lib/useBuild";
@@ -73,6 +77,8 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
   const [savingModule, setSavingModule] = useState(false);
   const [savedFeatureIds, setSavedFeatureIds] = useState<string[]>([]);
   const [saveModuleError, setSaveModuleError] = useState<string | null>(null);
+  const [selectedSplitFirmwares, setSelectedSplitFirmwares] = useState<M5BurnerItem[]>([]);
+  const [pickedSplitFunctions, setPickedSplitFunctions] = useState<SplitFunctionItem[]>([]);
 
   const abortRef = useRef<AbortController | null>(null);
   const ai = useAiSettings();
@@ -122,6 +128,21 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
     setEnabledFeatures((prev) =>
       filterCompatibleFeatures(liveCatalog, nextBoard, prev),
     );
+    if (nextBoard) {
+      setPickedSplitFunctions((prev) =>
+        prev.filter((fn) => {
+          if (!fn.mapped_module_id) return true;
+          const compatibleSet = new Set(
+            filterCompatibleFeatures(
+              liveCatalog,
+              nextBoard,
+              enableFeature(liveCatalog, [], fn.mapped_module_id),
+            ),
+          );
+          return compatibleSet.has(fn.mapped_module_id);
+        }),
+      );
+    }
     setPins({});
     setActivePresetId(null);
     resetRunOutput();
@@ -206,7 +227,10 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
     resetRunOutput();
   }
 
-  function buildOutboundConfig(): Record<string, string | number | boolean> {
+  function buildOutboundConfig(
+    targetFeatures: readonly string[] = enabledFeatures,
+    targetPins: Readonly<Record<string, number>> = resolvedPins,
+  ): Record<string, string | number | boolean> {
     const NUMERIC_FIELDS = new Set([
       "mqtt_port",
       "webhook_interval_ms",
@@ -232,15 +256,15 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
       "web_portal_port",
     ]);
     const outboundConfig: Record<string, string | number | boolean> = {};
-    for (const fid of enabledFeatures) {
+    for (const fid of targetFeatures) {
       const feat = featureById(liveCatalog, fid);
       if (!feat) continue;
       for (const k of [
         ...(feat.config_fields ?? []),
         ...(feat.optional_config_fields ?? []),
       ]) {
-        if (k in resolvedPins) {
-          outboundConfig[k] = resolvedPins[k];
+        if (k in targetPins) {
+          outboundConfig[k] = targetPins[k];
         } else if (config[k] !== undefined && config[k] !== "") {
           const raw = config[k].trim();
           if (raw === "") continue;
@@ -252,13 +276,26 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
         }
       }
     }
-    for (const [pk, pv] of Object.entries(resolvedPins)) {
+    for (const [pk, pv] of Object.entries(targetPins)) {
       if (!(pk in outboundConfig)) outboundConfig[pk] = pv;
+    }
+    for (const extraKey of ["wifi_ssid", "wifi_pass"] as const) {
+      const raw = config[extraKey]?.trim();
+      if (raw && !(extraKey in outboundConfig)) {
+        outboundConfig[extraKey] = raw;
+      }
     }
     return outboundConfig;
   }
 
-  async function runPipeline(forgeOnly: boolean) {
+  async function executeStreamPipeline(
+    initialUartLine: string,
+    initialSummary: string,
+    startStream: (
+      callbacks: StreamCallbacks,
+      signal: AbortSignal,
+    ) => Promise<DiscoverMergeResult>,
+  ) {
     if (!board || building) return;
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -270,26 +307,21 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
     setResult(null);
     setReferences([]);
     setLiveForgeInfo(null);
-    setUartLines([
-      forgeOnly
-        ? "[forge] Starting GitHub-assisted AI Module Forge -> Self-Healing Compile -> QEMU..."
-        : "[studio] Starting 5-stage AI M5Burner/GitHub Discovery -> Merge -> Compile -> QEMU...",
-    ]);
+    setUartLines([initialUartLine]);
     setStages(
       INITIAL_5_STAGES.map((st, idx) =>
         idx === 0
           ? {
               ...st,
               status: "running",
-              summary: "Connecting to backend AI & M5Burner/GitHub pipeline...",
+              summary: initialSummary,
             }
           : { ...st, status: "pending", log: [] },
       ),
     );
 
-    const outboundConfig = buildOutboundConfig();
-    const callbacks = {
-      onStage(incoming: BackendStage & { stage: number }) {
+    const callbacks: StreamCallbacks = {
+      onStage(incoming) {
         setStages((prev) =>
           prev.map((st) => {
             const match =
@@ -306,64 +338,34 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
           }),
         );
       },
-      onDiscovery(refs: M5BurnerItem[]) {
+      onDiscovery(refs) {
         setReferences(refs);
       },
-      onSynthesis(synthData: { features: string[]; partition: string }) {
+      onSynthesis(synthData) {
         if (synthData.features.length > 0) {
           setEnabledFeatures(synthData.features);
         }
       },
-      onForgeModule(info: ForgeLiveInfo) {
+      onForgeModule(info) {
         setLiveForgeInfo(info);
         setUartLines((prev) => [
           ...prev,
           `[forge] Generated src/modules/${info.filename} (ref: ${info.github_url || "cached"})`,
         ]);
       },
-      onForgeHeal(ev: { attempt: number; note: string; slug: string }) {
+      onForgeHeal(ev) {
         setUartLines((prev) => [
           ...prev,
           `[self-heal #${ev.attempt}] ${ev.slug}: ${ev.note}`,
         ]);
       },
-      onUartLine(line: string) {
+      onUartLine(line) {
         setUartLines((prev) => [...prev, line]);
       },
     };
 
     try {
-      const promptFn = requestedFunctions[0] || customRulePrompt || "custom serial utility";
-      const finalRes = forgeOnly
-        ? await streamAiForgeModule(
-            {
-              board_id: board.board_id,
-              requested_function: promptFn,
-              features: [...enabledFeatures],
-              config: outboundConfig,
-              ...(customRulePrompt.trim()
-                ? { custom_rule_prompt: customRulePrompt.trim() }
-                : {}),
-            },
-            ai.settings,
-            callbacks,
-            controller.signal,
-          )
-        : await streamAiDiscoverAndMerge(
-            {
-              board_id: board.board_id,
-              requested_functions: [...requestedFunctions],
-              features: [...enabledFeatures],
-              config: outboundConfig,
-              ...(customRulePrompt.trim()
-                ? { custom_rule_prompt: customRulePrompt.trim() }
-                : {}),
-            },
-            ai.settings,
-            callbacks,
-            controller.signal,
-          );
-
+      const finalRes = await startStream(callbacks, controller.signal);
       setResult(finalRes);
       if (finalRes.stages?.length) {
         setStages(finalRes.stages);
@@ -409,6 +411,78 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
     } finally {
       setBuilding(false);
     }
+  }
+
+  async function runPipeline(forgeOnly: boolean) {
+    if (!board || building) return;
+    const outboundConfig = buildOutboundConfig();
+    const promptFn = requestedFunctions[0] || customRulePrompt || "custom serial utility";
+    await executeStreamPipeline(
+      forgeOnly
+        ? "[forge] Starting GitHub-assisted AI Module Forge -> Self-Healing Compile -> QEMU..."
+        : "[studio] Starting 5-stage AI M5Burner/GitHub Discovery -> Merge -> Compile -> QEMU...",
+      "Connecting to backend AI & M5Burner/GitHub pipeline...",
+      (callbacks, signal) =>
+        forgeOnly
+          ? streamAiForgeModule(
+              {
+                board_id: board.board_id,
+                requested_function: promptFn,
+                features: [...enabledFeatures],
+                config: outboundConfig,
+                ...(customRulePrompt.trim()
+                  ? { custom_rule_prompt: customRulePrompt.trim() }
+                  : {}),
+              },
+              ai.settings,
+              callbacks,
+              signal,
+            )
+          : streamAiDiscoverAndMerge(
+              {
+                board_id: board.board_id,
+                requested_functions: [...requestedFunctions],
+                features: [...enabledFeatures],
+                config: outboundConfig,
+                ...(customRulePrompt.trim()
+                  ? { custom_rule_prompt: customRulePrompt.trim() }
+                  : {}),
+              },
+              ai.settings,
+              callbacks,
+              signal,
+            ),
+    );
+  }
+
+  async function runMergeSplitFunctions(
+    picked: SplitFunctionItem[],
+    splitterPins: Record<string, number>,
+    catalogFeatures: string[],
+  ) {
+    if (!board || building || picked.length === 0) return;
+    setEnabledFeatures(catalogFeatures);
+    setPins(splitterPins);
+    const outboundConfig = buildOutboundConfig(catalogFeatures, splitterPins);
+    await executeStreamPipeline(
+      `[splitter] Merging ${picked.length} cherry-picked function(s) across ${new Set(picked.map((f) => f.source_firmware_name)).size} firmware(s)...`,
+      "Resolving cross-firmware parent repos & GitHub contexts...",
+      (callbacks, signal) =>
+        streamMergeSelectedFunctions(
+          {
+            board_id: board.board_id,
+            selected_functions: picked,
+            features: [...catalogFeatures],
+            config: outboundConfig,
+            ...(customRulePrompt.trim()
+              ? { custom_rule_prompt: customRulePrompt.trim() }
+              : {}),
+          },
+          ai.settings,
+          callbacks,
+          signal,
+        ),
+    );
   }
 
   async function handleSaveCustomModule(mod: ForgedModuleMeta) {
@@ -471,6 +545,7 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
         onOpenAiSettings={() => setAiOpen(true)}
         building={building}
         readyToFlash={Boolean(result)}
+        splitSelectedCount={pickedSplitFunctions.length}
       />
 
       {activeTab === "catalog" ? (
@@ -482,6 +557,34 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
           onToggleFeature={handleToggleFeature}
           onAddFunctions={handleAddFunctions}
           onOpenMixer={() => setActiveTab("studio")}
+        />
+      ) : activeTab === "splitter" ? (
+        <M5BurnerSplitter
+          catalog={liveCatalog}
+          board={board}
+          aiSettings={ai.settings}
+          selectedFirmwares={selectedSplitFirmwares}
+          onChangeSelectedFirmwares={setSelectedSplitFirmwares}
+          pickedFunctions={pickedSplitFunctions}
+          onChangePickedFunctions={setPickedSplitFunctions}
+          pins={pins}
+          config={config}
+          customRulePrompt={customRulePrompt}
+          stages={stages}
+          uartLines={uartLines}
+          building={building}
+          errorMessage={errorMessage}
+          result={result}
+          onChangePin={(key, pin) => {
+            setPins((prev) => ({ ...prev, [key]: pin }));
+            resetRunOutput();
+          }}
+          onChangeConfig={handleChangeConfig}
+          onChangeCustomRulePrompt={setCustomRulePrompt}
+          onMergeAndSimulate={runMergeSplitFunctions}
+          onCancelBuild={handleCancelBuild}
+          onOpenSimulator={() => setActiveTab("simulator")}
+          onOpenFlasher={() => setActiveTab("flasher")}
         />
       ) : activeTab === "simulator" ? (
         <QEMUSimulator
