@@ -27778,7 +27778,27 @@
       ],
       "optional_config_fields": [],
       "pin_type": null,
-      "description": "Non-blocking STA association with 1->30 s backoff."
+      "description": "Non-blocking STA association with 1->30 s backoff.",
+      "config_field_meta": {
+        "wifi_ssid": {
+          "required": true,
+          "default": null
+        },
+        "wifi_pass": {
+          "required": true,
+          "default": null
+        }
+      },
+      "allowed_chips": [
+        "ESP32",
+        "ESP32-S2",
+        "ESP32-S3",
+        "ESP32-C3",
+        "ESP32-C5",
+        "ESP32-C6",
+        "ESP8266"
+      ],
+      "config_defaults": {}
     },
     {
       "id": "ble_beacon",
@@ -27795,7 +27815,29 @@
       ],
       "pin_type": null,
       "description": "Advertises a manufacturer-specific BLE beacon frame.",
-      "notes": "ESP32 only. Uses the BLE library bundled with the Arduino core; no external dependency is required."
+      "notes": "ESP32 only. Uses the BLE library bundled with the Arduino core; no external dependency is required.",
+      "config_field_meta": {
+        "ble_name": {
+          "required": false,
+          "default": "esp-beacon"
+        },
+        "ble_manufacturer_id": {
+          "required": false,
+          "default": "0xFFFF"
+        }
+      },
+      "allowed_chips": [
+        "ESP32",
+        "ESP32-S3",
+        "ESP32-C3",
+        "ESP32-C5",
+        "ESP32-C6",
+        "ESP32-H2"
+      ],
+      "config_defaults": {
+        "ble_name": "esp-beacon",
+        "ble_manufacturer_id": "0xFFFF"
+      }
     },
     {
       "id": "esp_now",
@@ -27812,7 +27854,28 @@
       ],
       "pin_type": null,
       "description": "Connectionless ESP-NOW peer transport on the 2.4 GHz radio.",
-      "notes": "ESP32 only. Brings the radio up in STA mode without joining an access point, so it runs alongside or without Wi-Fi."
+      "notes": "ESP32 only. Brings the radio up in STA mode without joining an access point, so it runs alongside or without Wi-Fi.",
+      "config_field_meta": {
+        "esp_now_channel": {
+          "required": false,
+          "default": 1
+        },
+        "esp_now_peer_mac": {
+          "required": false,
+          "default": null
+        }
+      },
+      "allowed_chips": [
+        "ESP32",
+        "ESP32-S2",
+        "ESP32-S3",
+        "ESP32-C3",
+        "ESP32-C5",
+        "ESP32-C6"
+      ],
+      "config_defaults": {
+        "esp_now_channel": 1
+      }
     },
     {
       "id": "captive_portal",
@@ -27831,7 +27894,29 @@
       ],
       "pin_type": null,
       "description": "DNS-hijack captive portal for first-run Wi-Fi setup.",
-      "notes": "Raises a softAP while the station is unassociated and tears it down as soon as the station connects."
+      "notes": "Raises a softAP while the station is unassociated and tears it down as soon as the station connects.",
+      "config_field_meta": {
+        "portal_ssid": {
+          "required": false,
+          "default": "ESP-Studio-Portal"
+        },
+        "portal_password": {
+          "required": false,
+          "default": null
+        }
+      },
+      "allowed_chips": [
+        "ESP32",
+        "ESP32-S2",
+        "ESP32-S3",
+        "ESP32-C3",
+        "ESP32-C5",
+        "ESP32-C6",
+        "ESP8266"
+      ],
+      "config_defaults": {
+        "portal_ssid": "ESP-Studio-Portal"
+      }
     },
     {
       "id": "mqtt",
@@ -27846,15 +27931,47 @@
         "knolleary/PubSubClient@^2.8"
       ],
       "config_fields": [
-        "mqtt_broker",
-        "mqtt_topic"
+        "mqtt_broker"
       ],
       "optional_config_fields": [
+        "mqtt_topic",
         "mqtt_port",
         "mqtt_client_id"
       ],
       "pin_type": null,
-      "description": "Publishes telemetry to an MQTT broker with reconnect backoff."
+      "description": "Publishes telemetry to an MQTT broker with reconnect backoff.",
+      "config_field_meta": {
+        "mqtt_broker": {
+          "required": true,
+          "default": null
+        },
+        "mqtt_topic": {
+          "required": false,
+          "default": "esp/studio/telemetry"
+        },
+        "mqtt_port": {
+          "required": false,
+          "default": 1883
+        },
+        "mqtt_client_id": {
+          "required": false,
+          "default": "esp-generic-device"
+        }
+      },
+      "allowed_chips": [
+        "ESP32",
+        "ESP32-S2",
+        "ESP32-S3",
+        "ESP32-C3",
+        "ESP32-C5",
+        "ESP32-C6",
+        "ESP8266"
+      ],
+      "config_defaults": {
+        "mqtt_topic": "esp/studio/telemetry",
+        "mqtt_port": 1883,
+        "mqtt_client_id": "esp-generic-device"
+      }
     },
     {
       "id": "http_webhook",
@@ -27874,7 +27991,29 @@
       ],
       "pin_type": null,
       "description": "POSTs a JSON body to an HTTP(S) endpoint on an interval.",
-      "notes": "Only http:// and https:// URLs are accepted."
+      "notes": "Only http:// and https:// URLs are accepted.",
+      "config_field_meta": {
+        "webhook_url": {
+          "required": true,
+          "default": null
+        },
+        "webhook_interval_ms": {
+          "required": false,
+          "default": 60000
+        }
+      },
+      "allowed_chips": [
+        "ESP32",
+        "ESP32-S2",
+        "ESP32-S3",
+        "ESP32-C3",
+        "ESP32-C5",
+        "ESP32-C6",
+        "ESP8266"
+      ],
+      "config_defaults": {
+        "webhook_interval_ms": 60000
+      }
     },
     {
       "id": "websocket",
@@ -27896,7 +28035,34 @@
         "ws_path"
       ],
       "pin_type": null,
-      "description": "Persistent WebSocket client for low-latency telemetry."
+      "description": "Persistent WebSocket client for low-latency telemetry.",
+      "config_field_meta": {
+        "ws_host": {
+          "required": true,
+          "default": null
+        },
+        "ws_port": {
+          "required": false,
+          "default": 80
+        },
+        "ws_path": {
+          "required": false,
+          "default": "/ws"
+        }
+      },
+      "allowed_chips": [
+        "ESP32",
+        "ESP32-S2",
+        "ESP32-S3",
+        "ESP32-C3",
+        "ESP32-C5",
+        "ESP32-C6",
+        "ESP8266"
+      ],
+      "config_defaults": {
+        "ws_port": 80,
+        "ws_path": "/ws"
+      }
     },
     {
       "id": "dht22",
@@ -27914,7 +28080,16 @@
       ],
       "optional_config_fields": [],
       "pin_type": "digital_io",
-      "description": "5 s cached temperature/humidity with NaN and checksum guard."
+      "description": "5 s cached temperature/humidity with NaN and checksum guard.",
+      "config_field_meta": {
+        "dht_pin": {
+          "required": false,
+          "default": 4
+        }
+      },
+      "config_defaults": {
+        "dht_pin": 4
+      }
     },
     {
       "id": "bme280",
@@ -27935,7 +28110,26 @@
       ],
       "pin_type": "i2c",
       "description": "I2C pressure/temperature/humidity sensor, 2 s cache.",
-      "notes": "Falls back to the board default_i2c pins when bme_sda/bme_scl are omitted. Address defaults to 0x77."
+      "notes": "Falls back to the board default_i2c pins when bme_sda/bme_scl are omitted. Address defaults to 0x77.",
+      "config_field_meta": {
+        "bme_sda": {
+          "required": false,
+          "default": 21
+        },
+        "bme_scl": {
+          "required": false,
+          "default": 22
+        },
+        "bme_addr": {
+          "required": false,
+          "default": "0x77"
+        }
+      },
+      "config_defaults": {
+        "bme_sda": 21,
+        "bme_scl": 22,
+        "bme_addr": "0x77"
+      }
     },
     {
       "id": "mpu6050",
@@ -27955,7 +28149,26 @@
       ],
       "pin_type": "i2c",
       "description": "Accelerometer + gyroscope over I2C, 100 ms cache.",
-      "notes": "Falls back to the board default_i2c pins. Address defaults to 0x68."
+      "notes": "Falls back to the board default_i2c pins. Address defaults to 0x68.",
+      "config_field_meta": {
+        "mpu_sda": {
+          "required": false,
+          "default": 21
+        },
+        "mpu_scl": {
+          "required": false,
+          "default": 22
+        },
+        "mpu_addr": {
+          "required": false,
+          "default": "0x68"
+        }
+      },
+      "config_defaults": {
+        "mpu_sda": 21,
+        "mpu_scl": 22,
+        "mpu_addr": "0x68"
+      }
     },
     {
       "id": "ultrasonic",
@@ -27974,7 +28187,26 @@
       ],
       "pin_type": "digital_io",
       "description": "Ping-based distance in cm with a non-blocking timeout.",
-      "notes": "ECHO is a 5 V output; use a divider on 3.3 V-only parts. Out-of-range reads are reported as invalid, never as 0 cm."
+      "notes": "ECHO is a 5 V output; use a divider on 3.3 V-only parts. Out-of-range reads are reported as invalid, never as 0 cm.",
+      "config_field_meta": {
+        "ultrasonic_trig_pin": {
+          "required": false,
+          "default": 5
+        },
+        "ultrasonic_echo_pin": {
+          "required": false,
+          "default": 34
+        },
+        "ultrasonic_max_cm": {
+          "required": false,
+          "default": 400
+        }
+      },
+      "config_defaults": {
+        "ultrasonic_trig_pin": 5,
+        "ultrasonic_echo_pin": 34,
+        "ultrasonic_max_cm": 400
+      }
     },
     {
       "id": "relay",
@@ -27992,7 +28224,26 @@
         "relay_default_on"
       ],
       "pin_type": "digital_out",
-      "description": "Latch-safe relay driver with active-low/default-on options."
+      "description": "Latch-safe relay driver with active-low/default-on options.",
+      "config_field_meta": {
+        "relay_pin": {
+          "required": false,
+          "default": 26
+        },
+        "relay_active_low": {
+          "required": false,
+          "default": false
+        },
+        "relay_default_on": {
+          "required": false,
+          "default": false
+        }
+      },
+      "config_defaults": {
+        "relay_pin": 26,
+        "relay_active_low": false,
+        "relay_default_on": false
+      }
     },
     {
       "id": "servo",
@@ -28014,7 +28265,31 @@
       ],
       "pin_type": "digital_out",
       "description": "Angle-controlled servo with clamped travel.",
-      "notes": "Uses ESP32Servo on ESP32 and the core Servo library on ESP8266."
+      "notes": "Uses ESP32Servo on ESP32 and the core Servo library on ESP8266.",
+      "config_field_meta": {
+        "servo_pin": {
+          "required": false,
+          "default": 13
+        },
+        "servo_min_us": {
+          "required": false,
+          "default": 500
+        },
+        "servo_max_us": {
+          "required": false,
+          "default": 2500
+        },
+        "servo_default_deg": {
+          "required": false,
+          "default": 90
+        }
+      },
+      "config_defaults": {
+        "servo_pin": 13,
+        "servo_min_us": 500,
+        "servo_max_us": 2500,
+        "servo_default_deg": 90
+      }
     },
     {
       "id": "neopixel",
@@ -28034,7 +28309,26 @@
         "neopixel_brightness"
       ],
       "pin_type": "digital_out",
-      "description": "Addressable RGB strip with a compile-time brightness cap."
+      "description": "Addressable RGB strip with a compile-time brightness cap.",
+      "config_field_meta": {
+        "neopixel_pin": {
+          "required": false,
+          "default": 14
+        },
+        "neopixel_count": {
+          "required": false,
+          "default": 16
+        },
+        "neopixel_brightness": {
+          "required": false,
+          "default": 64
+        }
+      },
+      "config_defaults": {
+        "neopixel_pin": 14,
+        "neopixel_count": 16,
+        "neopixel_brightness": 64
+      }
     },
     {
       "id": "oled",
@@ -28057,7 +28351,31 @@
       ],
       "pin_type": "i2c",
       "description": "I2C status display with a 1 s refresh throttle.",
-      "notes": "Falls back to the board default_i2c pins when omitted."
+      "notes": "Falls back to the board default_i2c pins when omitted.",
+      "config_field_meta": {
+        "oled_sda": {
+          "required": false,
+          "default": 21
+        },
+        "oled_scl": {
+          "required": false,
+          "default": 22
+        },
+        "oled_addr": {
+          "required": false,
+          "default": "0x3C"
+        },
+        "oled_refresh_ms": {
+          "required": false,
+          "default": 1000
+        }
+      },
+      "config_defaults": {
+        "oled_sda": 21,
+        "oled_scl": 22,
+        "oled_addr": "0x3C",
+        "oled_refresh_ms": 1000
+      }
     },
     {
       "id": "tft",
@@ -28083,7 +28401,37 @@
       ],
       "pin_type": "spi",
       "description": "SPI TFT status panel driven by hardware SPI.",
-      "notes": "SCK/MOSI default to the board's SPI pins when omitted."
+      "notes": "SCK/MOSI default to the board's SPI pins when omitted.",
+      "config_field_meta": {
+        "tft_cs_pin": {
+          "required": false,
+          "default": 17
+        },
+        "tft_dc_pin": {
+          "required": false,
+          "default": 16
+        },
+        "tft_rst_pin": {
+          "required": false,
+          "default": null
+        },
+        "tft_sck_pin": {
+          "required": false,
+          "default": null
+        },
+        "tft_mosi_pin": {
+          "required": false,
+          "default": null
+        },
+        "tft_bl_pin": {
+          "required": false,
+          "default": null
+        }
+      },
+      "config_defaults": {
+        "tft_cs_pin": 17,
+        "tft_dc_pin": 16
+      }
     },
     {
       "id": "ota",
@@ -28096,16 +28444,43 @@
       ],
       "lib_deps": [],
       "config_fields": [
-        "ota_hostname",
         "ota_password"
       ],
       "optional_config_fields": [
+        "ota_hostname",
         "ota_port"
       ],
       "pin_type": null,
       "partition_requirement": "ota",
       "description": "Network firmware updates with progress/error logging.",
-      "notes": "Forces the dual-slot min_spiffs.csv partition table."
+      "notes": "Forces the dual-slot min_spiffs.csv partition table.",
+      "config_field_meta": {
+        "ota_password": {
+          "required": true,
+          "default": null
+        },
+        "ota_hostname": {
+          "required": false,
+          "default": "esp-firmware-studio"
+        },
+        "ota_port": {
+          "required": false,
+          "default": 3232
+        }
+      },
+      "allowed_chips": [
+        "ESP32",
+        "ESP32-S2",
+        "ESP32-S3",
+        "ESP32-C3",
+        "ESP32-C5",
+        "ESP32-C6",
+        "ESP8266"
+      ],
+      "config_defaults": {
+        "ota_hostname": "esp-firmware-studio",
+        "ota_port": 3232
+      }
     },
     {
       "id": "deep_sleep",
@@ -28122,7 +28497,20 @@
       ],
       "pin_type": null,
       "description": "Timed and pin-wake deep sleep between sample cycles.",
-      "notes": "ESP8266 has no pin wake; only the timer source is used there."
+      "notes": "ESP8266 has no pin wake; only the timer source is used there.",
+      "config_field_meta": {
+        "deep_sleep_seconds": {
+          "required": false,
+          "default": 60
+        },
+        "deep_sleep_wake_pin": {
+          "required": false,
+          "default": null
+        }
+      },
+      "config_defaults": {
+        "deep_sleep_seconds": 60
+      }
     },
     {
       "id": "sd_logger",
@@ -28143,7 +28531,33 @@
       ],
       "pin_type": "spi",
       "description": "Appends CSV telemetry rows to an SD card on an interval.",
-      "notes": "Uses the SD library bundled with both cores."
+      "notes": "Uses the SD library bundled with both cores.",
+      "config_field_meta": {
+        "sd_cs_pin": {
+          "required": false,
+          "default": 21
+        },
+        "sd_sck_pin": {
+          "required": false,
+          "default": null
+        },
+        "sd_miso_pin": {
+          "required": false,
+          "default": null
+        },
+        "sd_mosi_pin": {
+          "required": false,
+          "default": null
+        },
+        "sd_log_interval_ms": {
+          "required": false,
+          "default": 60000
+        }
+      },
+      "config_defaults": {
+        "sd_cs_pin": 21,
+        "sd_log_interval_ms": 60000
+      }
     },
     {
       "id": "m5_unified",
@@ -28161,7 +28575,28 @@
       ],
       "pin_type": null,
       "description": "Auto-detects M5Stack displays, buttons, and battery voltage via M5Unified.",
-      "notes": "ESP32 family only. Automatically holds power and polls BtnA/B/C + PMIC/ADC voltage."
+      "notes": "ESP32 family only. Automatically holds power and polls BtnA/B/C + PMIC/ADC voltage.",
+      "config_field_meta": {
+        "m5_refresh_ms": {
+          "required": false,
+          "default": 1000
+        }
+      },
+      "allowed_vendors": [
+        "M5Stack"
+      ],
+      "allowed_chips": [
+        "ESP32",
+        "ESP32-S2",
+        "ESP32-S3",
+        "ESP32-C3",
+        "ESP32-C5",
+        "ESP32-C6",
+        "ESP32-P4"
+      ],
+      "config_defaults": {
+        "m5_refresh_ms": 1000
+      }
     },
     {
       "id": "net_scanner",
@@ -28178,7 +28613,30 @@
       ],
       "pin_type": null,
       "description": "Authorized non-blocking Wi-Fi AP RSSI/channel scanner and BLE advertisement/iBeacon monitor.",
-      "notes": "ESP32 only. Uses passive/diagnostic core WiFi + Arduino-ESP32 4.x BLE APIs."
+      "notes": "ESP32 only. Uses passive/diagnostic core WiFi + Arduino-ESP32 4.x BLE APIs.",
+      "config_field_meta": {
+        "net_scan_interval_ms": {
+          "required": false,
+          "default": 15000
+        },
+        "net_scan_ble_ms": {
+          "required": false,
+          "default": 3000
+        }
+      },
+      "allowed_chips": [
+        "ESP32",
+        "ESP32-S2",
+        "ESP32-S3",
+        "ESP32-C3",
+        "ESP32-C5",
+        "ESP32-C6",
+        "ESP32-H2"
+      ],
+      "config_defaults": {
+        "net_scan_interval_ms": 15000,
+        "net_scan_ble_ms": 3000
+      }
     },
     {
       "id": "ir_remote",
@@ -28197,7 +28655,20 @@
       ],
       "pin_type": "digital_out",
       "description": "Universal IR decoder and NEC/Sony infrared transmitter via IRremoteESP8266.",
-      "notes": "Automatically uses the board's built-in IR TX pin (e.g. GPIO19 on M5StickC Plus2, GPIO44 on Cardputer) when omitted."
+      "notes": "Automatically uses the board's built-in IR TX pin (e.g. GPIO19 on M5StickC Plus2, GPIO44 on Cardputer) when omitted.",
+      "config_field_meta": {
+        "ir_tx_pin": {
+          "required": false,
+          "default": 19
+        },
+        "ir_rx_pin": {
+          "required": false,
+          "default": null
+        }
+      },
+      "config_defaults": {
+        "ir_tx_pin": 19
+      }
     },
     {
       "id": "espnow_mesh",
@@ -28215,7 +28686,33 @@
       ],
       "pin_type": null,
       "description": "Peer-to-peer ESP-NOW telemetry broadcaster and receiver using shared DeviceState.",
-      "notes": "ESP32 only (Arduino-ESP32 4.x ESP32_NOW API)."
+      "notes": "ESP32 only (Arduino-ESP32 4.x ESP32_NOW API).",
+      "config_field_meta": {
+        "espnow_mesh_channel": {
+          "required": false,
+          "default": 1
+        },
+        "espnow_mesh_peer_mac": {
+          "required": false,
+          "default": null
+        },
+        "espnow_mesh_interval_ms": {
+          "required": false,
+          "default": 10000
+        }
+      },
+      "allowed_chips": [
+        "ESP32",
+        "ESP32-S2",
+        "ESP32-S3",
+        "ESP32-C3",
+        "ESP32-C5",
+        "ESP32-C6"
+      ],
+      "config_defaults": {
+        "espnow_mesh_channel": 1,
+        "espnow_mesh_interval_ms": 10000
+      }
     },
     {
       "id": "lora_radio",
@@ -28230,6 +28727,7 @@
       "config_fields": [],
       "optional_config_fields": [
         "lora_chip",
+        "lora_band",
         "lora_freq_mhz",
         "lora_cs_pin",
         "lora_dio1_pin",
@@ -28242,7 +28740,60 @@
       ],
       "pin_type": "spi",
       "description": "Sub-GHz SX1262/SX1276 LoRa packet transceiver powered by RadioLib.",
-      "notes": "Supports custom SPI pins, BUSY/DIO1 wiring, and 433/868/915 MHz bands."
+      "notes": "Supports custom SPI pins, BUSY/DIO1 wiring, and 433/868/915 MHz bands.",
+      "config_field_meta": {
+        "lora_chip": {
+          "required": false,
+          "default": "sx1262"
+        },
+        "lora_band": {
+          "required": false,
+          "default": "915"
+        },
+        "lora_freq_mhz": {
+          "required": false,
+          "default": 915.0
+        },
+        "lora_cs_pin": {
+          "required": false,
+          "default": 10
+        },
+        "lora_dio1_pin": {
+          "required": false,
+          "default": null
+        },
+        "lora_rst_pin": {
+          "required": false,
+          "default": null
+        },
+        "lora_busy_pin": {
+          "required": false,
+          "default": null
+        },
+        "lora_sck_pin": {
+          "required": false,
+          "default": null
+        },
+        "lora_miso_pin": {
+          "required": false,
+          "default": null
+        },
+        "lora_mosi_pin": {
+          "required": false,
+          "default": null
+        },
+        "lora_interval_ms": {
+          "required": false,
+          "default": 15000
+        }
+      },
+      "config_defaults": {
+        "lora_chip": "sx1262",
+        "lora_band": "915",
+        "lora_freq_mhz": 915.0,
+        "lora_cs_pin": 10,
+        "lora_interval_ms": 15000
+      }
     },
     {
       "id": "web_portal",
@@ -28262,7 +28813,65 @@
       ],
       "pin_type": null,
       "description": "Built-in async web dashboard, captive Wi-Fi setup portal, and LittleFS file manager.",
-      "notes": "Falls back to softAP if no Wi-Fi STA is active; binds port 8080 automatically if Captive Portal also holds port 80."
+      "notes": "Falls back to softAP if no Wi-Fi STA is active; binds port 8080 automatically if Captive Portal also holds port 80.",
+      "config_field_meta": {
+        "web_portal_port": {
+          "required": false,
+          "default": 80
+        },
+        "web_portal_ap_ssid": {
+          "required": false,
+          "default": "ESP-Studio-Portal"
+        },
+        "web_portal_ap_pass": {
+          "required": false,
+          "default": null
+        }
+      },
+      "allowed_chips": [
+        "ESP32",
+        "ESP32-S2",
+        "ESP32-S3",
+        "ESP32-C3",
+        "ESP32-C5",
+        "ESP32-C6",
+        "ESP8266"
+      ],
+      "config_defaults": {
+        "web_portal_port": 80,
+        "web_portal_ap_ssid": "ESP-Studio-Portal"
+      }
+    },
+    {
+      "id": "usb_hid",
+      "name": "Native USB HID Keyboard",
+      "category": "Actuators",
+      "flag": "FEATURE_USB_HID",
+      "module": "modules/usb_hid_mod.h",
+      "requires": [],
+      "lib_deps": [],
+      "config_fields": [],
+      "optional_config_fields": [
+        "usb_hid_mode"
+      ],
+      "config_field_meta": {
+        "usb_hid_mode": {
+          "required": false,
+          "default": "keyboard"
+        }
+      },
+      "config_defaults": {
+        "usb_hid_mode": "keyboard"
+      },
+      "pin_type": null,
+      "allowed_chips": [
+        "ESP32-S2",
+        "ESP32-S3",
+        "ESP32-C3",
+        "ESP32-P4"
+      ],
+      "description": "Emulates a native USB HID keyboard / macro keystroke injector.",
+      "notes": "Native USB SoCs only (ESP32-S2, ESP32-S3, ESP32-C3, ESP32-P4)."
     }
   ],
   "chip_families": {
