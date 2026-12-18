@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { StageStatusIcon } from "@/components/ESPFirmwareStudio";
 import type {
   BackendStage,
@@ -8,6 +8,7 @@ import type {
   ForgedModuleMeta,
   M5BurnerItem,
 } from "@/lib/studioApi";
+import { API_ORIGIN } from "@/lib/useBuild";
 import type { Board } from "@/types/catalog";
 
 export interface QEMUSimulatorProps {
@@ -23,6 +24,7 @@ export interface QEMUSimulatorProps {
   saveModuleError: string | null;
   onSaveCustomModule: (mod: ForgedModuleMeta) => void;
   onClearUart: () => void;
+  onCancelBuild?: () => void;
   onOpenFlasher: () => void;
   onOpenMixer: () => void;
 }
@@ -42,6 +44,7 @@ export function QEMUSimulator({
   saveModuleError,
   onSaveCustomModule,
   onClearUart,
+  onCancelBuild,
   onOpenFlasher,
   onOpenMixer,
 }: QEMUSimulatorProps) {
@@ -52,29 +55,65 @@ export function QEMUSimulator({
   const [localCmdLog, setLocalCmdLog] = useState<string[]>([]);
   const [activeSourceTab, setActiveSourceTab] = useState<string>("main_cpp");
   const [copiedSource, setCopiedSource] = useState(false);
+  const uartPreRef = useRef<HTMLPreElement>(null);
 
   const bootStatus = result?.simulation?.status ?? (building ? "running" : "idle");
+  const qemuUnsupported =
+    bootStatus === "skipped" &&
+    (!result?.simulation?.machine ||
+      /no machine|unsupported/i.test(result?.simulation?.summary ?? ""));
   const relayTripped = simTemp > 32.0;
 
   const rawLines = useMemo(() => {
-    const backendLines =
-      uartLines.length > 0
-        ? [...uartLines]
-        : (result?.uart_log ?? "").split(/\r?\n/).filter((l) => l.trim());
-    return [...backendLines, ...localCmdLog];
+    const merged: string[] = [];
+    const seen = new Set<string>();
+    const addLine = (ln: string) => {
+      const clean = ln.replace(/\r$/, "");
+      if (!clean.trim()) return;
+      if (!seen.has(clean)) {
+        seen.add(clean);
+        merged.push(clean);
+      }
+    };
+    for (const ln of uartLines) addLine(ln);
+    for (const ln of (result?.uart_log ?? "").split(/\r?\n/)) addLine(ln);
+    return [...merged, ...localCmdLog];
   }, [uartLines, result?.uart_log, localCmdLog]);
+
+  useEffect(() => {
+    const el = uartPreRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [rawLines.length, uartFilter]);
 
   const filteredUartLines = useMemo(() => {
     if (uartFilter === "ALL") return rawLines;
     if (uartFilter === "BOOT") {
       return rawLines.filter((ln) =>
-        /rst:|boot:|qemu|elf|image|spi|setup complete|flash/i.test(ln),
+        /rst:|boot:|qemu|elf|image|spi|setup complete|flash|pio|compiling|linking/i.test(
+          ln,
+        ),
       );
     }
     return rawLines.filter((ln) =>
       /warn|error|fail|guru|backtrace|panic|skip/i.test(ln),
     );
   }, [rawLines, uartFilter]);
+
+  const pipelinePct = useMemo(() => {
+    const total = Math.max(1, stages.length);
+    let score = 0;
+    for (const st of stages) {
+      if (st.status === "success" || st.status === "skipped" || st.status === "warning") {
+        score += 1;
+      } else if (st.status === "running") {
+        score += 0.5;
+      }
+    }
+    return building
+      ? Math.min(96, Math.max(8, Math.round((score / total) * 100)))
+      : Math.round((score / total) * 100);
+  }, [stages, building]);
 
   const sourceTabs = useMemo(() => {
     if (!result?.source_preview) return [];
@@ -196,9 +235,11 @@ export function QEMUSimulator({
                   ? "QEMU Boot Verified"
                   : bootStatus === "running"
                     ? "Pipeline Running"
-                    : bootStatus === "skipped"
-                      ? "ELF Static Verified"
-                      : "Awaiting Compile"}
+                    : qemuUnsupported
+                      ? "Skipped — QEMU Unsupported"
+                      : bootStatus === "skipped"
+                        ? "Skipped — Static Verified"
+                        : "Awaiting Compile"}
               </span>
             </span>
 
@@ -218,6 +259,22 @@ export function QEMUSimulator({
           </div>
 
           <div className="flex items-center gap-gutter-sm">
+            {building && onCancelBuild ? (
+              <button
+                type="button"
+                onClick={onCancelBuild}
+                className="inline-flex items-center gap-1 px-gutter-md py-1 rounded bg-blocked-container border border-blocked text-on-blocked-container hover:bg-blocked/30 font-label text-label-sm"
+              >
+                <span
+                  className="material-symbols-outlined"
+                  style={{ fontSize: "15px" }}
+                  aria-hidden="true"
+                >
+                  cancel
+                </span>
+                <span>Cancel Build</span>
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={onOpenMixer}
@@ -252,45 +309,169 @@ export function QEMUSimulator({
       </div>
 
       {/* Top 5-Stage Live Pipeline Cards */}
-      <section className="max-w-7xl w-full mx-auto px-gutter-lg pt-gutter-lg">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-gutter-sm">
-          {stages.map((st, idx) => (
-            <article
-              key={st.id}
-              className={`rounded-lg border p-gutter-md flex flex-col gap-1.5 ${
-                st.status === "success"
-                  ? "bg-dark-surface-container border-safe/50"
-                  : st.status === "running"
-                    ? "bg-dark-surface-container-high border-dark-primary"
-                    : st.status === "error"
-                      ? "bg-blocked-container/30 border-blocked"
-                      : "bg-dark-surface-container border-dark-outline-variant"
-              }`}
+      <section className="max-w-7xl w-full mx-auto px-gutter-lg pt-gutter-lg flex flex-col gap-gutter-sm">
+        {building ? (
+          <div className="rounded-md bg-dark-surface-container border border-dark-primary/50 p-gutter-sm flex items-center gap-gutter-md">
+            <span className="font-mono text-mono-sm text-dark-primary shrink-0">
+              Live Pipeline ({pipelinePct}%)
+            </span>
+            <div
+              role="progressbar"
+              aria-label="QEMU pipeline progress"
+              aria-valuenow={pipelinePct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              className="flex-1 h-2.5 rounded-full bg-dark-surface-container-lowest border border-dark-outline-variant overflow-hidden"
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[11px] text-dark-on-surface-variant">
-                  STAGE {idx + 1}
+              <div
+                className="h-full rounded-full bg-dark-primary transition-all duration-surface-enter"
+                style={{ width: `${pipelinePct}%` }}
+              />
+            </div>
+            {onCancelBuild ? (
+              <button
+                type="button"
+                onClick={onCancelBuild}
+                className="inline-flex items-center gap-1 px-gutter-md py-1 rounded bg-blocked-container border border-blocked text-on-blocked-container hover:bg-blocked/30 font-label text-label-sm shrink-0"
+              >
+                <span
+                  className="material-symbols-outlined"
+                  style={{ fontSize: "15px" }}
+                  aria-hidden="true"
+                >
+                  cancel
                 </span>
-                <StageStatusIcon status={st.status} />
-              </div>
-              <h3 className="font-headline text-label-lg text-dark-on-surface leading-snug">
-                {st.name}
-              </h3>
-              <p className="font-body text-body-sm text-dark-on-surface-variant leading-snug">
-                {st.summary}
-              </p>
-              {st.log.length > 0 ? (
-                <div className="mt-1 pt-1 border-t border-dark-outline-variant/60 font-mono text-[10px] text-dark-primary max-h-16 overflow-y-auto">
-                  {st.log.slice(-3).map((ln, i) => (
-                    <div key={i} className="truncate">
-                      {ln}
-                    </div>
-                  ))}
+                <span>Cancel Build</span>
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-gutter-sm">
+          {stages.map((st, idx) => {
+            const isStage4Skipped =
+              st.id === "boot" &&
+              (st.status === "skipped" ||
+                (st.status === "warning" &&
+                  (bootStatus === "skipped" ||
+                    /skip|no machine|unsupported/i.test(st.summary))));
+            const isUnsupported =
+              isStage4Skipped &&
+              ((result && !result.simulation?.machine) ||
+                /no machine|unsupported/i.test(st.summary));
+            const cardSummary = isUnsupported
+              ? `Skipped — QEMU unsupported for this chip (${st.summary})`
+              : isStage4Skipped && !/^skipped/i.test(st.summary)
+                ? `Skipped — ${st.summary}`
+                : st.summary;
+
+            return (
+              <article
+                key={st.id}
+                className={`rounded-lg border p-gutter-md flex flex-col gap-1.5 ${
+                  st.status === "success"
+                    ? "bg-dark-surface-container border-safe/50"
+                    : st.status === "running"
+                      ? "bg-dark-surface-container-high border-dark-primary"
+                      : st.status === "error"
+                        ? "bg-blocked-container/30 border-blocked"
+                        : isStage4Skipped
+                          ? "bg-caution-container/15 border-caution/50"
+                          : "bg-dark-surface-container border-dark-outline-variant"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[11px] text-dark-on-surface-variant">
+                    STAGE {idx + 1}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {isStage4Skipped ? (
+                      <span className="px-1.5 py-0.2 rounded bg-caution-container/80 text-on-caution-container border border-caution/40 font-mono text-[10px]">
+                        SKIPPED
+                      </span>
+                    ) : null}
+                    <StageStatusIcon
+                      status={isStage4Skipped ? "skipped" : st.status}
+                    />
+                  </div>
                 </div>
-              ) : null}
-            </article>
-          ))}
+                <h3 className="font-headline text-label-lg text-dark-on-surface leading-snug">
+                  {st.name}
+                </h3>
+                <p className="font-body text-body-sm text-dark-on-surface-variant leading-snug">
+                  {cardSummary}
+                </p>
+                {st.log.length > 0 ? (
+                  <div className="mt-1 pt-1 border-t border-dark-outline-variant/60 font-mono text-[10px] text-dark-primary max-h-16 overflow-y-auto">
+                    {st.log.slice(-3).map((ln, i) => (
+                      <div key={i} className="truncate">
+                        {ln}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </article>
+            );
+          })}
         </div>
+
+        {/* Stage 4 Skipped Notice while keeping Stage 5 WebUSB & Downloads active */}
+        {bootStatus === "skipped" && result ? (
+          <div
+            role="status"
+            className="rounded-lg bg-caution-container/20 border border-caution/50 px-gutter-lg py-gutter-sm flex flex-wrap items-center justify-between gap-gutter-md"
+          >
+            <div className="flex items-start gap-gutter-sm min-w-0">
+              <span
+                className="material-symbols-outlined text-caution shrink-0 mt-0.5"
+                style={{ fontSize: "18px" }}
+                aria-hidden="true"
+              >
+                skip_next
+              </span>
+              <div className="flex flex-col">
+                <span className="font-label text-label-lg text-on-caution-container">
+                  {qemuUnsupported
+                    ? `Skipped — QEMU unsupported for this chip (${board?.chip_family ?? result.chip_family})`
+                    : `Stage 4 Skipped — ${result.simulation.summary}`}
+                </span>
+                <span className="font-body text-body-sm text-dark-on-surface-variant">
+                  Image integrity and partition checks passed. Stage 5 WebUSB flashing and .bin / .zip downloads are ready below.
+                </span>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-gutter-xs shrink-0">
+              <a
+                href={new URL(result.bin_url, API_ORIGIN).toString()}
+                download={`${result.board_id}-${result.job_id.slice(0, 8)}.bin`}
+                className="px-gutter-sm py-1 rounded bg-dark-surface-container-high border border-dark-outline-variant hover:border-dark-primary font-mono text-[11px] text-dark-on-surface"
+              >
+                App .BIN
+              </a>
+              <a
+                href={new URL(result.full_image_url, API_ORIGIN).toString()}
+                download={`${result.board_id}-${result.job_id.slice(0, 8)}-full.bin`}
+                className="px-gutter-sm py-1 rounded bg-dark-surface-container-high border border-dark-outline-variant hover:border-dark-primary font-mono text-[11px] text-dark-on-surface"
+              >
+                Full 4MB
+              </a>
+              <a
+                href={new URL(result.source_zip_url, API_ORIGIN).toString()}
+                download={`esp-firmware-${result.job_id.slice(0, 8)}.zip`}
+                className="px-gutter-sm py-1 rounded bg-dark-surface-container-high border border-dark-outline-variant hover:border-dark-primary font-mono text-[11px] text-dark-on-surface"
+              >
+                Source .ZIP
+              </a>
+              <button
+                type="button"
+                onClick={onOpenFlasher}
+                className="px-gutter-md py-1 rounded bg-dark-primary text-dark-on-primary hover:bg-dark-secondary font-label text-label-sm"
+              >
+                WebUSB Flash
+              </button>
+            </div>
+          </div>
+        ) : null}
       </section>
 
       {/* Main 2-Column Simulator Workspace */}
@@ -501,6 +682,12 @@ export function QEMUSimulator({
                 <span className="px-gutter-sm py-0.5 rounded bg-dark-surface-container-lowest border border-dark-outline-variant font-mono text-mono-sm text-dark-on-surface-variant">
                   115200 baud
                 </span>
+                {building ? (
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-dark-primary-container text-dark-on-primary-container font-mono text-[10px]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-dark-primary animate-pulse" />
+                    LIVE STREAM
+                  </span>
+                ) : null}
               </div>
               <div className="flex items-center gap-gutter-xs">
                 {(["ALL", "BOOT", "WARN"] as const).map((f) => (
@@ -530,7 +717,10 @@ export function QEMUSimulator({
               </div>
             </header>
 
-            <pre className="bg-dark-surface-container-lowest p-gutter-lg font-mono text-mono-sm text-dark-on-surface-variant overflow-x-auto h-80 overflow-y-auto leading-relaxed whitespace-pre-wrap">
+            <pre
+              ref={uartPreRef}
+              className="bg-dark-surface-container-lowest p-gutter-lg font-mono text-mono-sm text-dark-on-surface-variant overflow-x-auto h-80 overflow-y-auto leading-relaxed whitespace-pre-wrap"
+            >
               {filteredUartLines.length > 0
                 ? filteredUartLines.join("\n")
                 : "[qemu] No UART lines match this filter yet. Trigger a build from Firmware Mixer."}
