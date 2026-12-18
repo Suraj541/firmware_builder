@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { AiSettings } from "@/lib/aiSettings";
 import type { Board } from "@/types/catalog";
 
@@ -26,6 +26,31 @@ const M5_IOT_ORDER = new Set([
   "seeed_xiao_esp32s3",
 ]);
 
+const BRAND_PRIORITY = [
+  "All",
+  "Featured",
+  "M5Stack",
+  "LilyGO",
+  "Waveshare",
+  "Heltec",
+  "Seeed Studio",
+  "Adafruit",
+  "SparkFun",
+  "Espressif",
+  "WEMOS / LOLIN",
+] as const;
+
+const CHIP_FILTERS = [
+  "All",
+  "ESP32",
+  "ESP32-S3",
+  "ESP32-C3",
+  "ESP32-C6",
+  "ESP32-S2",
+  "ESP32-H2",
+  "ESP8266",
+] as const;
+
 export interface StitchHeaderProps {
   boards: Record<string, Board>;
   boardId: string;
@@ -50,15 +75,66 @@ export function StitchHeader({
   readyToFlash,
 }: StitchHeaderProps) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [boardQuery, setBoardQuery] = useState("");
+  const [brandFilter, setBrandFilter] = useState<string>("All");
+  const [chipFilter, setChipFilter] = useState<string>("All");
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const selectedBoard = boards[boardId] ?? Object.values(boards)[0];
-  const entries = Object.entries(boards).filter(([, b]) => b.buildable !== false);
-  const featuredEntries = entries.filter(([id]) => M5_IOT_ORDER.has(id));
-  const standardEntries = entries.filter(([id]) => !M5_IOT_ORDER.has(id));
+
+  const buildableEntries = useMemo(
+    () =>
+      Object.entries(boards).filter(([, b]) => b.buildable !== false),
+    [boards],
+  );
+
+  const filteredEntries = useMemo(() => {
+    const q = boardQuery.trim().toLowerCase();
+    return buildableEntries.filter(([id, b]) => {
+      const vendor = b.vendor ?? "Community / Other";
+      if (brandFilter === "Featured" && !M5_IOT_ORDER.has(id)) return false;
+      if (
+        brandFilter !== "All" &&
+        brandFilter !== "Featured" &&
+        vendor !== brandFilter
+      ) {
+        return false;
+      }
+      if (chipFilter !== "All" && b.chip_family !== chipFilter) return false;
+      if (!q) return true;
+      return (
+        id.toLowerCase().includes(q) ||
+        b.name.toLowerCase().includes(q) ||
+        b.chip_family.toLowerCase().includes(q) ||
+        vendor.toLowerCase().includes(q)
+      );
+    });
+  }, [buildableEntries, boardQuery, brandFilter, chipFilter]);
+
+  // Cap DOM rows rendered at once for instant 0ms keystroke latency across 380+ boards.
+  const MAX_RENDER = 64;
+  const visibleSlice = useMemo(
+    () => filteredEntries.slice(0, MAX_RENDER),
+    [filteredEntries],
+  );
+
+  const groupedVisible = useMemo(() => {
+    const groups = new Map<string, Array<[string, Board]>>();
+    for (const [id, b] of visibleSlice) {
+      const groupName = M5_IOT_ORDER.has(id)
+        ? "Featured M5Stack & IoT Targets"
+        : (b.vendor ?? "Community / Other");
+      const arr = groups.get(groupName) ?? [];
+      arr.push([id, b]);
+      groups.set(groupName, arr);
+    }
+    return [...groups.entries()];
+  }, [visibleSlice]);
 
   useEffect(() => {
     if (!dropdownOpen) return;
+    const t = window.setTimeout(() => searchInputRef.current?.focus(), 20);
     const handleOutside = (event: MouseEvent) => {
       if (
         dropdownRef.current &&
@@ -73,6 +149,7 @@ export function StitchHeader({
     document.addEventListener("mousedown", handleOutside);
     window.addEventListener("keydown", handleKey);
     return () => {
+      window.clearTimeout(t);
       document.removeEventListener("mousedown", handleOutside);
       window.removeEventListener("keydown", handleKey);
     };
@@ -117,12 +194,12 @@ export function StitchHeader({
               ESP Firmware Studio
             </h1>
             <p className="font-body text-body-sm text-dark-on-surface-variant">
-              Modular ESP32 / M5Stack Firmware Mixer &amp; QEMU Verifier
+              Modular ESP32 / M5Stack Forge · {buildableEntries.length} Targets
             </p>
           </div>
         </div>
 
-        {/* Center: Target Hardware Selector Dropdown */}
+        {/* Center: Searchable Brand-Grouped Hardware Board Combobox */}
         <div className="relative" ref={dropdownRef}>
           <button
             type="button"
@@ -138,7 +215,7 @@ export function StitchHeader({
             >
               developer_board
             </span>
-            <span className="font-mono text-mono-md text-dark-on-surface max-w-[200px] sm:max-w-[260px] truncate">
+            <span className="font-mono text-mono-md text-dark-on-surface max-w-[190px] sm:max-w-[250px] truncate">
               {selectedBoard?.name ?? boardId}
             </span>
             <span className="inline-flex items-center px-gutter-sm py-0.5 rounded bg-dark-secondary-container text-dark-on-secondary-container font-mono text-mono-sm">
@@ -161,54 +238,112 @@ export function StitchHeader({
           {dropdownOpen ? (
             <div
               role="listbox"
-              aria-label="Target Espressif Board"
-              className="absolute left-1/2 -translate-x-1/2 mt-2 w-[420px] max-w-[94vw] rounded-lg bg-dark-surface-container border border-dark-outline-variant p-gutter-sm z-40 flex flex-col gap-gutter-xs max-h-[420px] overflow-y-auto shadow-2xl"
+              aria-label="Searchable Espressif Target Board Combobox"
+              className="absolute left-1/2 -translate-x-1/2 mt-2 w-[500px] max-w-[95vw] rounded-lg bg-dark-surface-container border border-dark-outline-variant p-gutter-sm z-40 flex flex-col gap-gutter-xs shadow-2xl"
             >
-              <div className="px-gutter-sm py-gutter-xs border-b border-dark-outline-variant flex items-center justify-between">
-                <span className="font-label text-label-sm text-dark-on-surface-variant uppercase">
-                  M5Stack &amp; IoT Hardware Targets
+              {/* Search Bar + Total Count */}
+              <div className="flex items-center justify-between gap-2 px-1 pt-0.5">
+                <span className="font-label text-label-sm text-dark-primary uppercase">
+                  All Installed ESP32 / ESP8266 Boards
                 </span>
-                <span className="font-mono text-mono-sm text-dark-on-surface-variant">
-                  {entries.length} Boards
+                <span className="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">
+                  {filteredEntries.length} / {buildableEntries.length}
                 </span>
               </div>
 
-              {featuredEntries.length > 0 ? (
-                <div className="flex flex-col gap-1 pt-1">
-                  {featuredEntries.map(([id, b]) => (
-                    <BoardOptionRow
-                      key={id}
-                      id={id}
-                      board={b}
-                      selected={id === boardId}
-                      badge="M5 / IoT"
-                      onPick={(picked) => {
-                        onSelectBoard(picked);
-                        setDropdownOpen(false);
-                      }}
-                    />
-                  ))}
-                </div>
-              ) : null}
-
-              <div className="px-gutter-sm pt-gutter-sm pb-gutter-xs border-t border-dark-outline-variant mt-1">
-                <span className="font-label text-label-sm text-dark-on-surface-variant uppercase">
-                  Espressif DevKits
+              <div className="relative flex items-center">
+                <span
+                  aria-hidden="true"
+                  className="material-symbols-outlined text-dark-on-surface-variant absolute left-2.5 pointer-events-none"
+                  style={{ fontSize: "17px" }}
+                >
+                  search
                 </span>
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  value={boardQuery}
+                  onChange={(e) => setBoardQuery(e.target.value)}
+                  placeholder="Search M5Stack, Waveshare, Heltec, LilyGO, Adafruit, ESP32-S3..."
+                  className="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant pl-8 pr-gutter-sm py-1.5 font-body text-body-sm text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none"
+                />
               </div>
-              <div className="flex flex-col gap-1">
-                {standardEntries.map(([id, b]) => (
-                  <BoardOptionRow
-                    key={id}
-                    id={id}
-                    board={b}
-                    selected={id === boardId}
-                    onPick={(picked) => {
-                      onSelectBoard(picked);
-                      setDropdownOpen(false);
-                    }}
-                  />
-                ))}
+
+              {/* Quick Brand Filter Row */}
+              <div className="flex flex-wrap gap-1 pt-0.5">
+                {BRAND_PRIORITY.map((brand) => {
+                  const active = brandFilter === brand;
+                  return (
+                    <button
+                      key={brand}
+                      type="button"
+                      onClick={() => setBrandFilter(brand)}
+                      className={`px-2 py-0.5 rounded-full font-label text-[11px] transition-colors ${
+                        active
+                          ? "bg-dark-primary text-dark-on-primary"
+                          : "bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-on-surface"
+                      }`}
+                    >
+                      {brand}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Quick Chip Family Row */}
+              <div className="flex flex-wrap gap-1 pb-1 border-b border-dark-outline-variant">
+                {CHIP_FILTERS.map((cf) => {
+                  const active = chipFilter === cf;
+                  return (
+                    <button
+                      key={cf}
+                      type="button"
+                      onClick={() => setChipFilter(cf)}
+                      className={`px-1.5 py-0.5 rounded font-mono text-[10px] transition-colors ${
+                        active
+                          ? "bg-dark-secondary-container text-dark-primary border border-dark-primary"
+                          : "bg-dark-surface-container-low text-dark-on-surface-variant border border-dark-outline-variant"
+                      }`}
+                    >
+                      {cf}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Scrollable Brand-Grouped Results */}
+              <div className="flex flex-col gap-1.5 max-h-[340px] overflow-y-auto pr-1">
+                {groupedVisible.length === 0 ? (
+                  <p className="px-gutter-sm py-gutter-md font-body text-body-sm text-dark-on-surface-variant text-center">
+                    No boards matched &ldquo;{boardQuery}&rdquo;. Clear filters or search another term.
+                  </p>
+                ) : (
+                  groupedVisible.map(([groupName, items]) => (
+                    <div key={groupName} className="flex flex-col gap-1">
+                      <div className="sticky top-0 z-10 bg-dark-surface-container/95 px-gutter-xs py-0.5 font-label text-[11px] text-dark-primary uppercase border-b border-dark-outline-variant/50">
+                        {groupName} ({items.length})
+                      </div>
+                      {items.map(([id, b]) => (
+                        <BoardOptionRow
+                          key={id}
+                          id={id}
+                          board={b}
+                          selected={id === boardId}
+                          badge={M5_IOT_ORDER.has(id) ? "Curated" : undefined}
+                          onPick={(picked) => {
+                            onSelectBoard(picked);
+                            setDropdownOpen(false);
+                          }}
+                        />
+                      ))}
+                    </div>
+                  ))
+                )}
+                {filteredEntries.length > MAX_RENDER ? (
+                  <p className="px-gutter-sm py-1.5 font-mono text-[11px] text-dark-on-surface-variant text-center border-t border-dark-outline-variant">
+                    Showing first {MAX_RENDER} of {filteredEntries.length} matches — type in search box to narrow.
+                  </p>
+                ) : null}
               </div>
             </div>
           ) : null}
