@@ -75,16 +75,16 @@ _CHIP_CATEGORY_HINTS: Dict[str, Tuple[str, ...]] = {
 }
 
 _KEYWORD_SYNONYMS: Dict[str, Tuple[str, ...]] = {
-    "ir": ("ir", "infrared", "remote", "tv", "bruce", "nemo", "nec"),
-    "wifi": ("wifi", "wi-fi", "ap", "scanner", "sniffer", "nemo", "bruce", "marauder"),
+    "ir": ("ir", "infrared", "remote", "tv", "nec"),
+    "wifi": ("wifi", "wi-fi", "ap", "scanner", "sniffer"),
     "scanner": ("scanner", "scan", "monitor", "ap", "rssi", "sniffer", "wifi", "ble"),
     "ble": ("ble", "bluetooth", "beacon", "ibeacon", "scanner"),
     "beacon": ("beacon", "ble", "ibeacon", "bluetooth"),
     "mqtt": ("mqtt", "telemetry", "broker", "iot"),
     "lora": ("lora", "sx1262", "sx1276", "sx1278", "rf", "mesh", "meshtastic", "radiolib"),
     "espnow": ("espnow", "esp-now", "mesh", "peer"),
-    "web": ("web", "portal", "http", "server", "littlefs", "file", "launcher"),
-    "portal": ("portal", "web", "captive", "littlefs", "launcher"),
+    "web": ("web", "portal", "http", "server", "littlefs", "file"),
+    "portal": ("portal", "web", "captive", "littlefs"),
     "relay": ("relay", "switch", "smart", "home", "gpio"),
     "neopixel": ("neopixel", "rgb", "led", "ws2812"),
     "oled": ("oled", "ssd1306", "display"),
@@ -93,8 +93,11 @@ _KEYWORD_SYNONYMS: Dict[str, Tuple[str, ...]] = {
     "dht22": ("dht22", "dht", "temp", "humidity", "sensor"),
     "mpu6050": ("mpu6050", "imu", "gyro", "accel"),
     "ultrasonic": ("ultrasonic", "distance", "hcsr04"),
-    "ota": ("ota", "update", "launcher"),
-    "m5": ("m5", "stickc", "cardputer", "core2", "uiflow", "launcher", "bruce", "nemo"),
+    "ota": ("ota", "update"),
+    "m5": ("m5", "stickc", "cardputer", "core2", "uiflow"),
+    "pirate": ("pirate", "bus pirate", "bit pirate", "i2c", "spi", "uart"),
+    "ghostesp": ("ghostesp", "ghost esp", "ghost_esp"),
+    "porkchop": ("porkchop", "m5porkchop"),
 }
 
 # Ordered longest/most-specific patterns first so "esp-now mesh" hits espnow_mesh cleanly.
@@ -254,24 +257,32 @@ def fetch_m5burner_catalog(force_refresh: bool = False) -> Tuple[List[Dict[str, 
     return items, source
 
 
-def _expand_query_tokens(query: str) -> List[str]:
+def _query_token_groups(query: str) -> List[List[str]]:
+    """Return one candidate-term group per literal token in `query`."""
     raw_tokens = [
         tok.lower()
         for tok in re.split(r"[^A-Za-z0-9\-]+", query or "")
         if len(tok) >= 2
     ]
+    groups: List[List[str]] = []
+    for tok in raw_tokens:
+        opts: List[str] = [tok]
+        if tok in _KEYWORD_SYNONYMS:
+            for s in _KEYWORD_SYNONYMS[tok]:
+                if s not in opts:
+                    opts.append(s)
+        groups.append(opts)
+    return groups
+
+
+def _expand_query_tokens(query: str) -> List[str]:
     expanded: List[str] = []
     seen = set()
-    for tok in raw_tokens:
-        if tok not in seen:
-            seen.add(tok)
-            expanded.append(tok)
-        for key, syns in _KEYWORD_SYNONYMS.items():
-            if tok == key or tok in syns:
-                for s in syns:
-                    if s not in seen:
-                        seen.add(s)
-                        expanded.append(s)
+    for group in _query_token_groups(query):
+        for s in group:
+            if s not in seen:
+                seen.add(s)
+                expanded.append(s)
     return expanded
 
 
@@ -310,7 +321,9 @@ def search_m5burner(
     items, source = fetch_m5burner_catalog()
     preferred_cats = _board_categories(board_id, catalog)
     explicit_cat = (category or "").strip().lower()
-    tokens = _expand_query_tokens(q)
+    token_groups = _query_token_groups(q)
+    literal_tokens = [grp[0] for grp in token_groups]
+    tokens = [t for grp in token_groups for t in grp]
 
     matched: List[Dict[str, Any]] = []
     for item in items:
@@ -326,15 +339,34 @@ def search_m5burner(
                 " ".join(item.get("tags") or []),
             ]
         ).lower()
+        compact_haystack = re.sub(r"[\s_\-]+", "", haystack)
+        name_lower = item["name"].lower()
+        compact_name = re.sub(r"[\s_\-]+", "", name_lower)
 
-        hit_terms = [t for t in tokens if t in haystack]
-        if tokens and not hit_terms:
-            continue
+        def group_matches(grp: List[str]) -> bool:
+            return any(t in haystack or t in compact_haystack for t in grp)
+
+        if token_groups:
+            # For multi-word queries where all groups are capability words, require every
+            # literal/synonym group; for mixed strings (e.g. "ESP32 Marauder") require
+            # either all groups or the specific non-generic token to hit in name/repo.
+            if not all(group_matches(grp) for grp in token_groups):
+                non_generic = [tok for tok in literal_tokens if tok not in ("esp32", "esp", "m5", "m5stack")]
+                if not non_generic or not all(
+                    tok in name_lower or tok in compact_name or tok in (item.get("github") or "").lower()
+                    for tok in non_generic
+                ):
+                    continue
+
+        hit_terms = [t for t in dict.fromkeys(tokens) if t in haystack or t in compact_haystack]
 
         entry = dict(item)
         entry["matched_terms"] = hit_terms[:6]
         entry["board_match"] = bool(preferred_cats and item["category"] in preferred_cats)
         entry["source"] = source
+        entry["_name_hits"] = sum(
+            1 for tok in literal_tokens if tok in name_lower or tok in compact_name
+        )
         matched.append(entry)
 
     # Filter strictly by board categories when strict_board is enabled and enough board matches exist.
@@ -346,6 +378,7 @@ def search_m5burner(
     if sort_by == "downloads":
         matched.sort(
             key=lambda it: (
+                it.get("_name_hits", 0) if literal_tokens else 0,
                 int(it.get("downloads") or 0),
                 1 if it.get("board_match") else 0,
                 int(it.get("likes") or 0),
@@ -354,6 +387,8 @@ def search_m5burner(
         )
     else:
         matched.sort(key=lambda it: _rank_key(it, preferred_cats), reverse=True)
+    for it in matched:
+        it.pop("_name_hits", None)
     capped = matched[: max(1, min(limit, 200))]
     return {
         "source": source,
