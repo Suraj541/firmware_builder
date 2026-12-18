@@ -20,6 +20,7 @@ import {
 } from "@/lib/pins";
 import {
   INITIAL_5_STAGES,
+  cancelBuildJob,
   saveCustomModule,
   streamAiDiscoverAndMerge,
   streamAiForgeModule,
@@ -59,7 +60,7 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
     "IR remote",
     "Wi-Fi AP scanner",
   ]);
-  const [pins, setPins] = useState<Record<string, number>>({});
+  const [pins, setPins] = useState<Record<string, number | null>>({});
   const [config, setConfig] = useState<Record<string, string>>({});
   const [customRulePrompt, setCustomRulePrompt] = useState<string>("");
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
@@ -72,6 +73,7 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
   const [liveForgeInfo, setLiveForgeInfo] = useState<ForgeLiveInfo | null>(null);
   const [uartLines, setUartLines] = useState<string[]>([]);
   const [building, setBuilding] = useState(false);
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [result, setResult] = useState<DiscoverMergeResult | null>(null);
   const [savingModule, setSavingModule] = useState(false);
@@ -81,6 +83,12 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
   const [pickedSplitFunctions, setPickedSplitFunctions] = useState<SplitFunctionItem[]>([]);
 
   const abortRef = useRef<AbortController | null>(null);
+  const activeJobIdRef = useRef<string | null>(null);
+  const seenStageLogCountRef = useRef<Record<string, number>>({});
+  const boardIdRef = useRef(boardId);
+  useEffect(() => {
+    boardIdRef.current = boardId;
+  }, [boardId]);
   const ai = useAiSettings();
   const board = liveCatalog.boards[boardId] ?? null;
 
@@ -92,7 +100,7 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
       .then((fresh: Catalog | null) => {
         if (!cancelled && fresh && fresh.boards && Array.isArray(fresh.features)) {
           setLiveCatalog(fresh);
-          const nextBoard = fresh.boards[boardId] ?? null;
+          const nextBoard = fresh.boards[boardIdRef.current] ?? null;
           if (nextBoard) {
             setEnabledFeatures((prev) =>
               filterCompatibleFeatures(fresh, nextBoard, prev),
@@ -109,12 +117,31 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
     };
   }, []);
 
+  const numericPins = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(pins)) {
+      if (typeof v === "number") out[k] = v;
+    }
+    return out;
+  }, [pins]);
+
   const resolvedPins = useMemo(
-    () => (board ? assignPins(liveCatalog, board, enabledFeatures, pins) : {}),
-    [liveCatalog, board, enabledFeatures, pins],
+    () => (board ? assignPins(liveCatalog, board, enabledFeatures, numericPins) : {}),
+    [liveCatalog, board, enabledFeatures, numericPins],
   );
 
+  const autoPinKeys = useMemo(() => {
+    const autoSet = new Set<string>();
+    for (const key of Object.keys(resolvedPins)) {
+      if (pins[key] === null || (key === "ir_tx_pin" && pins[key] === undefined)) {
+        autoSet.add(key);
+      }
+    }
+    return autoSet;
+  }, [resolvedPins, pins]);
+
   function resetRunOutput() {
+    if (building) return;
     setResult(null);
     setLiveForgeInfo(null);
     setErrorMessage(null);
@@ -123,6 +150,7 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
   }
 
   function handleSelectBoard(nextBoardId: string) {
+    if (building) return;
     setBoardId(nextBoardId);
     const nextBoard = liveCatalog.boards[nextBoardId] ?? null;
     setEnabledFeatures((prev) =>
@@ -149,6 +177,7 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
   }
 
   function handleToggleFeature(featureId: string, next: boolean) {
+    if (building) return;
     if (next) {
       const feat = featureById(liveCatalog, featureId);
       if (!feat || featureCompatibilityError(board, feat) !== null) {
@@ -169,6 +198,7 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
   }
 
   function handleAddFunctions(fns: string[], inferredIds?: string[]) {
+    if (building) return;
     setRequestedFunctions((prev) => [...new Set([...prev, ...fns])]);
     if (inferredIds && inferredIds.length > 0) {
       setEnabledFeatures((prev) => {
@@ -188,6 +218,7 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
   }
 
   function handleApplyPreset(preset: PresetRecipe) {
+    if (building) return;
     const targetBoard = liveCatalog.boards[preset.board_id] ?? board;
     if (liveCatalog.boards[preset.board_id]) {
       setBoardId(preset.board_id);
@@ -201,7 +232,7 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
     }
     setEnabledFeatures(filterCompatibleFeatures(liveCatalog, targetBoard, nextEnabled));
 
-    const nextPins: Record<string, number> = {};
+    const nextPins: Record<string, number | null> = {};
     const nextConfig: Record<string, string> = {};
     for (const [key, val] of Object.entries(preset.default_config ?? {})) {
       if (ALL_PIN_KEYS.has(key) && typeof val === "number") {
@@ -217,20 +248,43 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
     resetRunOutput();
   }
 
-  function handleChangePin(key: string, pin: number) {
-    setPins({ ...resolvedPins, [key]: pin });
+  function handleChangePin(key: string, pin: number | null) {
+    if (building) return;
+    setPins((prev) => {
+      if (pin === null) {
+        return { ...prev, [key]: null };
+      }
+      const next: Record<string, number | null> = { ...resolvedPins, ...prev, [key]: pin };
+      if (prev.ir_tx_pin === undefined && key !== "ir_tx_pin") {
+        delete next.ir_tx_pin;
+      }
+      return next;
+    });
     resetRunOutput();
   }
 
   function handleChangeConfig(key: string, value: string) {
+    if (building) return;
     setConfig((prev) => ({ ...prev, [key]: value }));
     resetRunOutput();
+  }
+
+  function handleChangeRequestedFunctions(next: string[]) {
+    if (building) return;
+    setRequestedFunctions(next);
+    resetRunOutput();
+  }
+
+  function handleChangeCustomRulePrompt(value: string) {
+    if (building) return;
+    setCustomRulePrompt(value);
   }
 
   function buildOutboundConfig(
     targetFeatures: readonly string[] = enabledFeatures,
     targetPins: Readonly<Record<string, number>> = resolvedPins,
-  ): Record<string, string | number | boolean> {
+    pinOverrides: Readonly<Record<string, number | null>> = pins,
+  ): Record<string, string | number | boolean | null> {
     const NUMERIC_FIELDS = new Set([
       "mqtt_port",
       "webhook_interval_ms",
@@ -255,7 +309,8 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
       "lora_interval_ms",
       "web_portal_port",
     ]);
-    const outboundConfig: Record<string, string | number | boolean> = {};
+    const BOOLEAN_FIELDS = new Set(["relay_active_low", "relay_default_on"]);
+    const outboundConfig: Record<string, string | number | boolean | null> = {};
     for (const fid of targetFeatures) {
       const feat = featureById(liveCatalog, fid);
       if (!feat) continue;
@@ -263,21 +318,51 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
         ...(feat.config_fields ?? []),
         ...(feat.optional_config_fields ?? []),
       ]) {
-        if (k in targetPins) {
-          outboundConfig[k] = targetPins[k];
-        } else if (config[k] !== undefined && config[k] !== "") {
+        if (isPinConfigKey(k) || k in targetPins) {
+          const override = pinOverrides[k];
+          if (override === null || (k === "ir_tx_pin" && override === undefined)) {
+            outboundConfig[k] = null;
+          } else if (typeof override === "number") {
+            outboundConfig[k] = override;
+          } else if (k in targetPins) {
+            outboundConfig[k] = targetPins[k];
+          }
+          continue;
+        }
+
+        const metaDefault =
+          feat.config_field_meta?.[k]?.default ?? feat.config_defaults?.[k];
+
+        if (config[k] !== undefined) {
           const raw = config[k].trim();
           if (raw === "") continue;
-          if ((isPinConfigKey(k) || NUMERIC_FIELDS.has(k)) && /^-?\d+(?:\.\d+)?$/.test(raw)) {
+          if (BOOLEAN_FIELDS.has(k) && (raw === "true" || raw === "false")) {
+            outboundConfig[k] = raw === "true";
+          } else if (NUMERIC_FIELDS.has(k) && /^-?\d+(?:\.\d+)?$/.test(raw)) {
             outboundConfig[k] = k === "lora_freq_mhz" ? Number(raw) : parseInt(raw, 10);
           } else {
             outboundConfig[k] = raw;
           }
+        } else if (metaDefault !== undefined && metaDefault !== null) {
+          // Skip lora_freq_mhz default so lora_band drives frequency cleanly.
+          if (
+            k === "lora_freq_mhz" &&
+            (feat.optional_config_fields ?? []).includes("lora_band")
+          ) {
+            continue;
+          }
+          outboundConfig[k] = metaDefault;
         }
       }
     }
     for (const [pk, pv] of Object.entries(targetPins)) {
-      if (!(pk in outboundConfig)) outboundConfig[pk] = pv;
+      if (!(pk in outboundConfig)) {
+        const override = pinOverrides[pk];
+        outboundConfig[pk] =
+          override === null || (pk === "ir_tx_pin" && override === undefined)
+            ? null
+            : pv;
+      }
     }
     for (const extraKey of ["wifi_ssid", "wifi_pass"] as const) {
       const raw = config[extraKey]?.trim();
@@ -300,8 +385,11 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
+    activeJobIdRef.current = null;
+    seenStageLogCountRef.current = {};
 
     setBuilding(true);
+    setActiveJobId(null);
     setErrorMessage(null);
     setSaveModuleError(null);
     setResult(null);
@@ -320,7 +408,21 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
       ),
     );
 
+    const appendUniqueUartLines = (lines: string[]) => {
+      const clean = lines.map((l) => l.replace(/\r$/, "")).filter((l) => l.trim().length > 0);
+      if (!clean.length) return;
+      setUartLines((prev) => {
+        const recent = new Set(prev.slice(-40));
+        const additions = clean.filter((ln) => !recent.has(ln));
+        return additions.length ? [...prev, ...additions] : prev;
+      });
+    };
+
     const callbacks: StreamCallbacks = {
+      onJobId(jobId) {
+        activeJobIdRef.current = jobId;
+        setActiveJobId(jobId);
+      },
       onStage(incoming) {
         setStages((prev) =>
           prev.map((st) => {
@@ -337,6 +439,29 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
               : st;
           }),
         );
+
+        const stageKey = incoming.id || String(incoming.stage ?? "");
+        const logs = Array.isArray(incoming.log) ? incoming.log : [];
+        const prevCount = seenStageLogCountRef.current[stageKey] ?? 0;
+        if (logs.length > prevCount) {
+          const fresh = logs.slice(prevCount).map((ln) => {
+            const t = String(ln).trim();
+            if (!t) return "";
+            if (t.startsWith("[") || t.startsWith("uart|")) return t;
+            const prefix =
+              incoming.id === "compile"
+                ? "[pio]"
+                : `[stage ${incoming.stage ?? incoming.id}]`;
+            return `${prefix} ${t}`;
+          });
+          seenStageLogCountRef.current[stageKey] = logs.length;
+          appendUniqueUartLines(fresh);
+        }
+        if (incoming.status === "error" && incoming.summary) {
+          appendUniqueUartLines([
+            `[stage ${incoming.stage ?? incoming.id} error] ${incoming.summary}`,
+          ]);
+        }
       },
       onDiscovery(refs) {
         setReferences(refs);
@@ -348,14 +473,12 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
       },
       onForgeModule(info) {
         setLiveForgeInfo(info);
-        setUartLines((prev) => [
-          ...prev,
+        appendUniqueUartLines([
           `[forge] Generated src/modules/${info.filename} (ref: ${info.github_url || "cached"})`,
         ]);
       },
       onForgeHeal(ev) {
-        setUartLines((prev) => [
-          ...prev,
+        appendUniqueUartLines([
           `[self-heal #${ev.attempt}] ${ev.slug}: ${ev.note}`,
         ]);
       },
@@ -367,6 +490,10 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
     try {
       const finalRes = await startStream(callbacks, controller.signal);
       setResult(finalRes);
+      if (finalRes.job_id) {
+        activeJobIdRef.current = finalRes.job_id;
+        setActiveJobId(finalRes.job_id);
+      }
       if (finalRes.stages?.length) {
         setStages(finalRes.stages);
       }
@@ -382,11 +509,12 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
         });
       }
       if (finalRes.uart_log) {
-        setUartLines(finalRes.uart_log.split(/\r?\n/).filter(Boolean));
+        appendUniqueUartLines(finalRes.uart_log.split(/\r?\n/));
       }
     } catch (err) {
       if ((err as Error).name === "AbortError") {
         setErrorMessage("Pipeline cancelled.");
+        appendUniqueUartLines(["[studio] Build cancelled by user."]);
         setStages((prev) =>
           prev.map((st) =>
             st.status === "running"
@@ -400,15 +528,28 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
             ? "Build server unreachable at http://localhost:8000. Start backend uvicorn compiler:app."
             : (err as Error).message || "Pipeline failed";
         setErrorMessage(msg);
+        appendUniqueUartLines(
+          msg
+            .split(/\r?\n/)
+            .map((ln) => ln.trim())
+            .filter(Boolean)
+            .map((ln) => `[error] ${ln}`),
+        );
         setStages((prev) =>
-          prev.map((st) =>
-            st.status === "running"
-              ? { ...st, status: "error", summary: msg || "Failed" }
-              : st,
-          ),
+          prev.map((st) => {
+            if (st.status === "running") {
+              return { ...st, status: "error", summary: msg || "Failed" };
+            }
+            if (st.status === "error" && st.id === "merge" && msg.length > st.summary.length) {
+              return { ...st, summary: msg };
+            }
+            return st;
+          }),
         );
       }
     } finally {
+      activeJobIdRef.current = null;
+      setActiveJobId(null);
       setBuilding(false);
     }
   }
@@ -462,7 +603,15 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
   ) {
     if (!board || building || picked.length === 0) return;
     setEnabledFeatures(catalogFeatures);
-    setPins(splitterPins);
+    setPins((prev) => {
+      const merged: Record<string, number | null> = { ...splitterPins };
+      if (prev.ir_tx_pin === null) {
+        merged.ir_tx_pin = null;
+      } else if (prev.ir_tx_pin === undefined) {
+        delete merged.ir_tx_pin;
+      }
+      return merged;
+    });
     const outboundConfig = buildOutboundConfig(catalogFeatures, splitterPins);
     await executeStreamPipeline(
       `[splitter] Merging ${picked.length} cherry-picked function(s) across ${new Set(picked.map((f) => f.source_firmware_name)).size} firmware(s)...`,
@@ -530,7 +679,11 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
   }
 
   function handleCancelBuild() {
+    const jid = activeJobIdRef.current ?? activeJobId;
     abortRef.current?.abort();
+    if (jid) {
+      void cancelBuildJob(jid);
+    }
   }
 
   return (
@@ -554,8 +707,10 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
           features={liveCatalog.features}
           enabledFeatures={enabledFeatures}
           requestedFunctions={requestedFunctions}
+          building={building}
           onToggleFeature={handleToggleFeature}
           onAddFunctions={handleAddFunctions}
+          onCancelBuild={handleCancelBuild}
           onOpenMixer={() => setActiveTab("studio")}
         />
       ) : activeTab === "splitter" ? (
@@ -564,9 +719,13 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
           board={board}
           aiSettings={ai.settings}
           selectedFirmwares={selectedSplitFirmwares}
-          onChangeSelectedFirmwares={setSelectedSplitFirmwares}
+          onChangeSelectedFirmwares={(next) => {
+            if (!building) setSelectedSplitFirmwares(next);
+          }}
           pickedFunctions={pickedSplitFunctions}
-          onChangePickedFunctions={setPickedSplitFunctions}
+          onChangePickedFunctions={(next) => {
+            if (!building) setPickedSplitFunctions(next);
+          }}
           pins={pins}
           config={config}
           customRulePrompt={customRulePrompt}
@@ -575,12 +734,9 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
           building={building}
           errorMessage={errorMessage}
           result={result}
-          onChangePin={(key, pin) => {
-            setPins((prev) => ({ ...prev, [key]: pin }));
-            resetRunOutput();
-          }}
+          onChangePin={handleChangePin}
           onChangeConfig={handleChangeConfig}
-          onChangeCustomRulePrompt={setCustomRulePrompt}
+          onChangeCustomRulePrompt={handleChangeCustomRulePrompt}
           onMergeAndSimulate={runMergeSplitFunctions}
           onCancelBuild={handleCancelBuild}
           onOpenSimulator={() => setActiveTab("simulator")}
@@ -600,6 +756,7 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
           saveModuleError={saveModuleError}
           onSaveCustomModule={handleSaveCustomModule}
           onClearUart={() => setUartLines([])}
+          onCancelBuild={handleCancelBuild}
           onOpenFlasher={() => setActiveTab("flasher")}
           onOpenMixer={() => setActiveTab("studio")}
         />
@@ -617,6 +774,7 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
           enabledFeatures={enabledFeatures}
           requestedFunctions={requestedFunctions}
           resolvedPins={resolvedPins}
+          autoPinKeys={autoPinKeys}
           config={config}
           customRulePrompt={customRulePrompt}
           activePresetId={activePresetId}
@@ -629,10 +787,10 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
           result={result}
           onApplyPreset={handleApplyPreset}
           onToggleFeature={handleToggleFeature}
-          onChangeRequestedFunctions={setRequestedFunctions}
+          onChangeRequestedFunctions={handleChangeRequestedFunctions}
           onChangePin={handleChangePin}
           onChangeConfig={handleChangeConfig}
-          onChangeCustomRulePrompt={setCustomRulePrompt}
+          onChangeCustomRulePrompt={handleChangeCustomRulePrompt}
           onBuildAndSimulate={() => runPipeline(false)}
           onForgeCustomModule={() => runPipeline(true)}
           onCancelBuild={handleCancelBuild}
