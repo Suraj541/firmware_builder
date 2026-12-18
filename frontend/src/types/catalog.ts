@@ -35,6 +35,7 @@ export interface BuiltInPins {
 
 export interface Board {
   name: string;
+  vendor?: string;
   platform: string;
   board_id: string;
   framework: string;
@@ -65,6 +66,8 @@ export interface Feature {
   partition_requirement?: string;
   description?: string;
   notes?: string;
+  forged?: boolean;
+  source_repo?: string;
 }
 
 export interface PresetRecipe {
