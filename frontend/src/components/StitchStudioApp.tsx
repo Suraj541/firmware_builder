@@ -17,6 +17,7 @@ import {
   featureCompatibilityError,
   filterCompatibleFeatures,
   isPinConfigKey,
+  resolvePresetPins,
 } from "@/lib/pins";
 import {
   INITIAL_5_STAGES,
@@ -232,16 +233,18 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
     }
     setEnabledFeatures(filterCompatibleFeatures(liveCatalog, targetBoard, nextEnabled));
 
-    const nextPins: Record<string, number | null> = {};
+    const presetPins: Record<string, number> = {};
     const nextConfig: Record<string, string> = {};
     for (const [key, val] of Object.entries(preset.default_config ?? {})) {
       if (ALL_PIN_KEYS.has(key) && typeof val === "number") {
-        nextPins[key] = val;
+        presetPins[key] = val;
       } else {
         nextConfig[key] = String(val);
       }
     }
-    setPins(nextPins);
+    // A preset is a generic recipe: let the target board's built_in_pins win and
+    // drop any default that would land on a UART0 / strapping / flash pin.
+    setPins(resolvePresetPins(liveCatalog, targetBoard, presetPins));
     setConfig((prev) => ({ ...prev, ...nextConfig }));
     setRequestedFunctions([preset.name]);
     setActivePresetId(preset.id);
