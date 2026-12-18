@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { featureEstimatedDeltaBytes } from "@/lib/payload";
 import { featureCompatibilityError } from "@/lib/pins";
 import { searchM5Burner } from "@/lib/studioApi";
 import type { M5BurnerItem } from "@/lib/studioApi";
@@ -52,37 +53,15 @@ const FEATURE_TO_MKT_CAT: Record<string, MarketplaceCategory> = {
   usb_hid: "Sensors & UI",
 };
 
-const ESTIMATED_KB: Record<string, string> = {
-  wifi: "+68 KB",
-  mqtt: "+45 KB",
-  dht22: "+18 KB",
-  bme280: "+24 KB",
-  mpu6050: "+22 KB",
-  ultrasonic: "+14 KB",
-  relay: "+12 KB",
-  servo: "+19 KB",
-  neopixel: "+16 KB",
-  oled: "+52 KB",
-  tft: "+64 KB",
-  ota: "+42 KB",
-  deep_sleep: "+10 KB",
-  sd_logger: "+36 KB",
-  m5_unified: "+98 KB",
-  net_scanner: "+74 KB",
-  ir_remote: "+56 KB",
-  espnow_mesh: "+34 KB",
-  lora_radio: "+48 KB",
-  web_portal: "+84 KB",
-  usb_hid: "+18 KB",
-};
-
 export interface ComponentCatalogProps {
   board: Board | null;
   features: Feature[];
   enabledFeatures: readonly string[];
   requestedFunctions: readonly string[];
+  building?: boolean;
   onToggleFeature: (featureId: string, enabled: boolean) => void;
   onAddFunctions: (fns: string[], featureIds?: string[]) => void;
+  onCancelBuild?: () => void;
   onOpenMixer: () => void;
 }
 
@@ -108,8 +87,10 @@ export function ComponentCatalog({
   features,
   enabledFeatures,
   requestedFunctions,
+  building = false,
   onToggleFeature,
   onAddFunctions,
+  onCancelBuild,
   onOpenMixer,
 }: ComponentCatalogProps) {
   const [query, setQuery] = useState("");
@@ -186,6 +167,41 @@ export function ComponentCatalog({
 
   return (
     <main className="flex-1 max-w-7xl w-full mx-auto p-gutter-lg flex flex-col gap-gutter-lg">
+      {/* Active Build Lock Banner */}
+      {building ? (
+        <div
+          role="status"
+          className="rounded-lg bg-caution-container/25 border border-caution/60 px-gutter-lg py-gutter-sm flex flex-wrap items-center justify-between gap-gutter-sm"
+        >
+          <div className="flex items-center gap-gutter-sm">
+            <span
+              className="material-symbols-outlined text-caution"
+              style={{ fontSize: "18px" }}
+              aria-hidden="true"
+            >
+              lock
+            </span>
+            <span className="font-body text-body-sm text-on-caution-container">
+              Build in progress — module additions and recipe changes are locked until the active job finishes or is cancelled.
+            </span>
+          </div>
+          <div className="flex items-center gap-gutter-xs">
+            {onCancelBuild ? (
+              <button
+                type="button"
+                onClick={onCancelBuild}
+                className="inline-flex items-center gap-1 px-gutter-md py-1 rounded-md bg-blocked-container border border-blocked text-on-blocked-container hover:bg-blocked/30 font-label text-label-sm"
+              >
+                <span className="material-symbols-outlined" style={{ fontSize: "15px" }} aria-hidden="true">
+                  cancel
+                </span>
+                <span>Cancel Build</span>
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
       {/* Top Filter & Search Header */}
       <section className="bg-dark-surface-container border border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md">
         <div className="flex flex-wrap items-center justify-between gap-gutter-md">
@@ -390,19 +406,30 @@ export function ComponentCatalog({
 
                     <button
                       type="button"
+                      disabled={building}
+                      title={
+                        building
+                          ? "Cancel active build before modifying modules"
+                          : undefined
+                      }
                       onClick={() => {
+                        if (building) return;
                         onAddFunctions(
                           [item.name, ...(item.matched_terms ?? [])].slice(0, 2),
                           inferredFeatures,
                         );
                       }}
-                      className={`px-gutter-md py-1.5 rounded-md font-label text-label-sm transition-colors duration-state-change shrink-0 ${
+                      className={`px-gutter-md py-1.5 rounded-md font-label text-label-sm transition-colors duration-state-change shrink-0 disabled:opacity-50 disabled:cursor-not-allowed ${
                         alreadyAdded
                           ? "bg-safe-container text-on-safe-container"
                           : "bg-dark-primary text-dark-on-primary hover:bg-dark-secondary"
                       }`}
                     >
-                      {alreadyAdded ? "Added Functions" : "Merge Functions"}
+                      {building
+                        ? "Build Locked"
+                        : alreadyAdded
+                          ? "Added Functions"
+                          : "Merge Functions"}
                     </button>
                   </footer>
                 </article>
@@ -448,7 +475,7 @@ export function ComponentCatalog({
                       </p>
                     </div>
                     <span className="px-gutter-sm py-0.5 rounded bg-dark-secondary-container text-dark-on-secondary-container font-mono text-mono-sm tabular-nums shrink-0">
-                      {ESTIMATED_KB[feat.id] ?? "+24 KB"}
+                      +{Math.round(featureEstimatedDeltaBytes(feat.id, enabledFeatures, board?.chip_family) / 1000)} KB
                     </span>
                   </header>
 
@@ -494,22 +521,33 @@ export function ComponentCatalog({
                   </span>
                   <button
                     type="button"
-                    disabled={Boolean(compatErr)}
-                    title={compatErr ?? undefined}
-                    onClick={() => onToggleFeature(feat.id, !added)}
-                    className={`px-gutter-md py-1.5 rounded-md font-label text-label-sm transition-colors duration-state-change shrink-0 ${
+                    disabled={building || Boolean(compatErr)}
+                    title={
+                      building
+                        ? "Cancel active build before modifying modules"
+                        : compatErr ?? undefined
+                    }
+                    onClick={() => {
+                      if (building) return;
+                      onToggleFeature(feat.id, !added);
+                    }}
+                    className={`px-gutter-md py-1.5 rounded-md font-label text-label-sm transition-colors duration-state-change shrink-0 disabled:cursor-not-allowed ${
                       compatErr
-                        ? "bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface-variant cursor-not-allowed opacity-60"
-                        : added
-                          ? "bg-safe-container text-on-safe-container"
-                          : "bg-dark-primary text-dark-on-primary hover:bg-dark-secondary"
+                        ? "bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface-variant opacity-60"
+                        : building
+                          ? "bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface-variant opacity-50"
+                          : added
+                            ? "bg-safe-container text-on-safe-container"
+                            : "bg-dark-primary text-dark-on-primary hover:bg-dark-secondary"
                     }`}
                   >
                     {compatErr
                       ? "Incompatible"
-                      : added
-                        ? "Added to Mixer"
-                        : "Add to Mixer"}
+                      : building
+                        ? "Build Locked"
+                        : added
+                          ? "Added to Mixer"
+                          : "Add to Mixer"}
                   </button>
                 </footer>
               </article>
