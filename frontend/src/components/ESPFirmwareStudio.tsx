@@ -11,10 +11,24 @@ import {
   requiredBy,
 } from "@/lib/pins";
 import { resolvePartition } from "@/lib/pipeline";
-import type { BackendStage, DiscoverMergeResult } from "@/lib/studioApi";
+import type {
+  BackendStage,
+  DiscoverMergeResult,
+  ForgeLiveInfo,
+  M5BurnerItem,
+} from "@/lib/studioApi";
 import { API_ORIGIN } from "@/lib/useBuild";
 import { CONFIG_FIELDS, validateValue } from "@/lib/validate";
 import type { Board, Catalog, Feature, PresetRecipe } from "@/types/catalog";
+
+const CUSTOM_FORGE_PILLS = [
+  "JS Interpreter (mQuickJS / Elk)",
+  "Bus Pirate Protocol CLI",
+  "Sub-GHz CC1101 Analyzer",
+  "Native USB HID DuckyScript",
+  "Wi-Fi PCAP / Probe Monitor",
+  "BLE GATT Enumerator",
+] as const;
 
 const QUICK_FUNCTIONS = [
   "IR remote",
@@ -119,6 +133,8 @@ export interface ESPFirmwareStudioProps {
   customRulePrompt: string;
   activePresetId: string | null;
   stages: readonly BackendStage[];
+  references: readonly M5BurnerItem[];
+  liveForgeInfo: ForgeLiveInfo | null;
   uartLines: readonly string[];
   building: boolean;
   errorMessage: string | null;
@@ -130,6 +146,7 @@ export interface ESPFirmwareStudioProps {
   onChangeConfig: (key: string, value: string) => void;
   onChangeCustomRulePrompt: (value: string) => void;
   onBuildAndSimulate: () => void;
+  onForgeCustomModule: () => void;
   onCancelBuild: () => void;
   onOpenSimulator: () => void;
   onOpenFlasher: () => void;
@@ -145,6 +162,8 @@ export function ESPFirmwareStudio({
   customRulePrompt,
   activePresetId,
   stages,
+  references,
+  liveForgeInfo,
   uartLines,
   building,
   errorMessage,
@@ -156,6 +175,7 @@ export function ESPFirmwareStudio({
   onChangeConfig,
   onChangeCustomRulePrompt,
   onBuildAndSimulate,
+  onForgeCustomModule,
   onCancelBuild,
   onOpenSimulator,
   onOpenFlasher,
@@ -353,18 +373,18 @@ export function ESPFirmwareStudio({
           aria-label="Functions and IoT Feature Library"
           className="lg:col-span-4 bg-dark-surface-container border border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md"
         >
-          {/* Functions You Need (Natural-Language Multi-Select + Custom Input Bar) */}
+          {/* Functions You Need / Custom AI Module Forge */}
           <div className="bg-dark-surface-container-low border border-dark-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-sm">
             <div className="flex items-center justify-between gap-gutter-sm">
               <div>
                 <h2 className="font-headline text-headline-sm text-dark-on-surface">
-                  Functions You Need
+                  Functions You Need / Custom AI Module Forge
                 </h2>
                 <p className="font-body text-body-sm text-dark-on-surface-variant">
-                  Discover top M5Burner capabilities &amp; synthesize C++
+                  Discover M5Burner + GitHub source repos &amp; self-heal custom C++ drivers
                 </p>
               </div>
-              <span className="px-gutter-sm py-0.5 rounded bg-dark-primary-container text-dark-on-primary-container font-mono text-mono-sm tabular-nums">
+              <span className="px-gutter-sm py-0.5 rounded bg-dark-primary-container text-dark-on-primary-container font-mono text-mono-sm tabular-nums shrink-0">
                 {requestedFunctions.length} picked
               </span>
             </div>
@@ -380,7 +400,7 @@ export function ESPFirmwareStudio({
                     addCustomFunctionsFromInput();
                   }
                 }}
-                placeholder="e.g. IR remote, Wi-Fi AP scanner, MQTT"
+                placeholder="e.g. mQuickJS from Bruce, CC1101 analyzer, IR remote..."
                 className="flex-1 rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-gutter-sm py-1.5 font-body text-body-sm text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none"
               />
               <button
@@ -420,8 +440,35 @@ export function ESPFirmwareStudio({
               </div>
             ) : null}
 
-            {/* Quick Function Chips */}
-            <div className="flex flex-wrap gap-1 pt-1">
+            {/* Custom AI Forge Quick-Fill Pills */}
+            <div className="flex flex-col gap-1 pt-1 border-t border-dark-outline-variant/60">
+              <span className="font-mono text-[10px] text-dark-primary uppercase">
+                Custom AI Module Forge Presets (GitHub-Assisted)
+              </span>
+              <div className="flex flex-wrap gap-1">
+                {CUSTOM_FORGE_PILLS.map((fn) => {
+                  const selected = requestedFunctions.includes(fn);
+                  return (
+                    <button
+                      key={fn}
+                      type="button"
+                      onClick={() => toggleQuickFunction(fn)}
+                      className={`px-gutter-sm py-0.5 rounded font-mono text-[11px] border transition-colors duration-state-change ${
+                        selected
+                          ? "bg-dark-primary-container border-dark-primary text-dark-on-primary-container"
+                          : "bg-dark-surface-container-lowest border-dark-outline/60 text-dark-primary hover:border-dark-primary"
+                      }`}
+                    >
+                      {selected ? "✓ " : "+ "}
+                      {fn}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Standard Hardware Quick Chips */}
+            <div className="flex flex-wrap gap-1 pt-1 border-t border-dark-outline-variant/60">
               {QUICK_FUNCTIONS.map((fn) => {
                 const selected = requestedFunctions.includes(fn);
                 return (
@@ -441,6 +488,49 @@ export function ESPFirmwareStudio({
                 );
               })}
             </div>
+
+            {/* GitHub Reference Repo Indicator */}
+            {(() => {
+              const ghUrl =
+                result?.forged_module?.github_url ||
+                liveForgeInfo?.github_url ||
+                references.find((r) => Boolean(r.github))?.github ||
+                "";
+              const forgedFile =
+                result?.forged_module?.filename || liveForgeInfo?.filename || "";
+              if (!ghUrl && !forgedFile) return null;
+              return (
+                <div className="rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-gutter-sm py-1.5 flex flex-col gap-0.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] text-dark-on-surface-variant uppercase">
+                      AI Reference Repository
+                    </span>
+                    {forgedFile ? (
+                      <span className="font-mono text-[10px] text-safe">
+                        {forgedFile}
+                      </span>
+                    ) : null}
+                  </div>
+                  {ghUrl ? (
+                    <a
+                      href={ghUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-mono text-[11px] text-dark-primary hover:underline truncate inline-flex items-center gap-1"
+                    >
+                      <span>{ghUrl}</span>
+                      <span
+                        className="material-symbols-outlined"
+                        style={{ fontSize: "13px" }}
+                        aria-hidden="true"
+                      >
+                        open_in_new
+                      </span>
+                    </a>
+                  ) : null}
+                </div>
+              );
+            })()}
           </div>
 
           <header className="flex items-center justify-between gap-gutter-sm pt-gutter-xs border-t border-dark-outline-variant">
@@ -975,34 +1065,54 @@ export function ESPFirmwareStudio({
             </div>
           </article>
 
-          {/* Primary CTA: Merge, Simulate & Build .BIN */}
-          <div className="flex items-center gap-gutter-sm">
-            <button
-              type="button"
-              disabled={building || Boolean(blockedReason)}
-              onClick={onBuildAndSimulate}
-              className="flex-1 inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded-md bg-dark-primary text-dark-on-primary hover:bg-dark-secondary transition-colors duration-state-change ease-state-change disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <span
-                className={`material-symbols-outlined ${building ? "animate-spin" : ""}`}
-                style={{ fontSize: "18px" }}
-                aria-hidden="true"
-              >
-                {building ? "progress_activity" : "build_circle"}
-              </span>
-              <span className="font-label text-label-lg">
-                {building
-                  ? "Synthesizing & Compiling..."
-                  : "Merge, Simulate & Build .BIN"}
-              </span>
-            </button>
-            {building ? (
+          {/* Primary CTA: Merge, Simulate & Build .BIN + Dedicated Forge CTA */}
+          <div className="flex flex-col gap-gutter-xs">
+            <div className="flex items-center gap-gutter-sm">
               <button
                 type="button"
-                onClick={onCancelBuild}
-                className="px-gutter-md py-gutter-sm rounded-md bg-dark-surface-container-high border border-dark-outline-variant text-blocked hover:border-blocked font-label text-label-sm"
+                disabled={building || Boolean(blockedReason)}
+                onClick={onBuildAndSimulate}
+                className="flex-1 inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded-md bg-dark-primary text-dark-on-primary hover:bg-dark-secondary transition-colors duration-state-change ease-state-change disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Stop
+                <span
+                  className={`material-symbols-outlined ${building ? "animate-spin" : ""}`}
+                  style={{ fontSize: "18px" }}
+                  aria-hidden="true"
+                >
+                  {building ? "progress_activity" : "build_circle"}
+                </span>
+                <span className="font-label text-label-lg">
+                  {building
+                    ? "Forging, Healing & Compiling..."
+                    : "Merge, Simulate & Build .BIN"}
+                </span>
+              </button>
+              {building ? (
+                <button
+                  type="button"
+                  onClick={onCancelBuild}
+                  className="px-gutter-md py-gutter-sm rounded-md bg-dark-surface-container-high border border-dark-outline-variant text-blocked hover:border-blocked font-label text-label-sm"
+                >
+                  Stop
+                </button>
+              ) : null}
+            </div>
+
+            {requestedFunctions.length > 0 && !building ? (
+              <button
+                type="button"
+                disabled={Boolean(blockedReason)}
+                onClick={onForgeCustomModule}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-gutter-md py-1.5 rounded-md bg-dark-surface-container-high border border-dark-outline-variant hover:border-dark-primary text-dark-primary font-label text-label-sm disabled:opacity-50"
+              >
+                <span
+                  className="material-symbols-outlined"
+                  style={{ fontSize: "16px" }}
+                  aria-hidden="true"
+                >
+                  auto_fix_high
+                </span>
+                <span>Forge Custom AI Module (3x Self-Healing + QEMU)</span>
               </button>
             ) : null}
           </div>
