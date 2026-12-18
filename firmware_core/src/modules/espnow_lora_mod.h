@@ -156,13 +156,13 @@
   #include <stdio.h>
 
   #ifndef LORA_CS_PIN
-    #define LORA_CS_PIN 5
+    #define LORA_CS_PIN 10
   #endif
   #ifndef LORA_DIO1_PIN
-    #define LORA_DIO1_PIN 2
+    #define LORA_DIO1_PIN RADIOLIB_NC
   #endif
   #ifndef LORA_RST_PIN
-    #define LORA_RST_PIN 3
+    #define LORA_RST_PIN RADIOLIB_NC
   #endif
   #ifndef LORA_BUSY_PIN
     #define LORA_BUSY_PIN RADIOLIB_NC
