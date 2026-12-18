@@ -148,6 +148,64 @@ export interface AiForgeModulePayload {
   max_retries?: number;
 }
 
+export interface SplitFunctionForgeSpec {
+  slug: string;
+  requested_function: string;
+  github_url: string;
+  source_firmware_name: string;
+  description: string;
+  suggested_lib_deps: string[];
+}
+
+export interface SplitFunctionItem {
+  func_id: string;
+  source_fid: string;
+  source_firmware_name: string;
+  source_author: string;
+  source_github: string;
+  downloads: number;
+  function_name: string;
+  category: string;
+  description: string;
+  estimated_flash_kb: number;
+  mapped_module_id: string | null;
+  mapped_flag?: string | null;
+  forge_spec: SplitFunctionForgeSpec | null;
+  board_compatible: boolean;
+  incompatible_reason?: string | null;
+}
+
+export interface SplitFirmwareGroup {
+  fid: string;
+  name: string;
+  author: string;
+  category: string;
+  description: string;
+  github: string;
+  downloads: number;
+  likes: number | null;
+  version: string;
+  functions: SplitFunctionItem[];
+}
+
+export interface SplitFunctionsResponse {
+  board_id: string | null;
+  source: "live" | "cache";
+  ai_enriched: boolean;
+  ai_note: string;
+  firmwares: SplitFirmwareGroup[];
+  total_functions: number;
+}
+
+export interface MergeSelectedFunctionsPayload {
+  board_id: string;
+  selected_functions: SplitFunctionItem[];
+  features: string[];
+  config: Record<string, string | number | boolean>;
+  custom_rule_prompt?: string;
+  max_retries?: number;
+}
+
 export interface SaveCustomModulePayload {
   slug: string;
   name: string;
@@ -182,6 +240,8 @@ export async function searchM5Burner(
     board?: string;
     category?: string;
     limit?: number;
+    strictBoard?: boolean;
+    sortBy?: "rank" | "downloads";
   },
   signal?: AbortSignal,
 ): Promise<M5BurnerSearchResponse> {
@@ -192,6 +252,10 @@ export async function searchM5Burner(
     qs.set("category", params.category);
   }
   if (params.limit) qs.set("limit", String(params.limit));
+  if (params.strictBoard !== undefined) {
+    qs.set("strict_board", params.strictBoard ? "true" : "false");
+  }
+  if (params.sortBy) qs.set("sort_by", params.sortBy);
 
   const res = await fetch(`${API_ORIGIN}/api/m5burner/search?${qs.toString()}`, {
     signal,
@@ -237,7 +301,10 @@ async function _streamPipeline(
 
   if (!res.ok) {
     const errBody = await res.json().catch(() => null);
-    throw new Error(extractBackendError(errBody?.detail) ?? `HTTP ${res.status}`);
+    throw new Error(
+      extractBackendError(errBody?.detail ?? errBody, errBody?.missing_fields) ??
+        `HTTP ${res.status}`,
+    );
   }
 
   const contentType = res.headers.get("content-type") ?? "";
@@ -287,7 +354,9 @@ async function _streamPipeline(
     } else if (kind === "uart") {
       if (typeof event.line === "string") callbacks.onUartLine?.(event.line);
     } else if (kind === "error") {
-      const msg = extractBackendError(event.detail) ?? "AI pipeline failed";
+      const msg =
+        extractBackendError(event.detail ?? event, event.missing_fields) ??
+        "AI pipeline failed";
       throw new Error(msg);
     } else if (kind === "complete") {
       finalResult = event.payload as DiscoverMergeResult;
@@ -343,6 +412,49 @@ export function streamAiForgeModule(
   );
 }
 
+export async function splitM5BurnerFunctions(
+  payload: {
+    firmware_ids?: string[];
+    firmwares?: M5BurnerItem[];
+    board_id?: string | null;
+  },
+  aiSettings: AiSettings | null,
+  signal?: AbortSignal,
+): Promise<SplitFunctionsResponse> {
+  const res = await fetch(`${API_ORIGIN}/api/m5burner/split-functions`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...aiHeadersFromSettings(aiSettings),
+    },
+    body: JSON.stringify(payload),
+    signal,
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(
+      extractBackendError(body?.detail ?? body) ??
+        `M5Burner function split failed (HTTP ${res.status})`,
+    );
+  }
+  return body as SplitFunctionsResponse;
+}
+
+export function streamMergeSelectedFunctions(
+  payload: MergeSelectedFunctionsPayload,
+  aiSettings: AiSettings | null,
+  callbacks: StreamCallbacks,
+  signal?: AbortSignal,
+): Promise<DiscoverMergeResult> {
+  return _streamPipeline(
+    `${API_ORIGIN}/api/m5burner/merge-selected-functions?stream=1`,
+    payload,
+    aiSettings,
+    callbacks,
+    signal,
+  );
+}
+
 export async function saveCustomModule(
   payload: SaveCustomModulePayload,
   signal?: AbortSignal,
@@ -366,9 +478,27 @@ export async function saveCustomModule(
   return body;
 }
 
-function extractBackendError(detail: unknown): string | null {
+function extractBackendError(
+  detail: unknown,
+  extraMissingFields?: unknown,
+): string | null {
+  const formatMissing = (list: unknown[]): string =>
+    `Missing required config fields: ${list.map(String).join(", ")}`;
+
+  if (!detail && Array.isArray(extraMissingFields) && extraMissingFields.length) {
+    return formatMissing(extraMissingFields);
+  }
   if (!detail) return null;
-  if (typeof detail === "string") return detail;
+  if (typeof detail === "string") {
+    if (
+      Array.isArray(extraMissingFields) &&
+      extraMissingFields.length &&
+      !detail.toLowerCase().includes("missing required")
+    ) {
+      return `${detail}\n${formatMissing(extraMissingFields)}`;
+    }
+    return detail;
+  }
   if (Array.isArray(detail)) {
     return detail
       .map((item) =>
@@ -379,7 +509,22 @@ function extractBackendError(detail: unknown): string | null {
   if (typeof detail === "object") {
     const d = detail as Record<string, unknown>;
     const parts: string[] = [];
-    if (typeof d.error === "string") parts.push(d.error);
+    if (typeof d.detail === "string") parts.push(d.detail);
+    else if (typeof d.error === "string") parts.push(d.error);
+
+    const missing = Array.isArray(d.missing_fields)
+      ? d.missing_fields
+      : Array.isArray(extraMissingFields)
+        ? extraMissingFields
+        : Array.isArray(d.missing)
+          ? d.missing
+          : null;
+    if (missing && missing.length) {
+      const text = formatMissing(missing);
+      if (!parts.some((p) => p.includes(String(missing[0])))) {
+        parts.push(text);
+      }
+    }
     if (Array.isArray(d.issues) && d.issues.length) {
       parts.push(d.issues.map((x) => `• ${String(x)}`).join("\n"));
     }
