@@ -66,6 +66,7 @@ import ai_module_forge
 import ai_validator
 import board_flash
 import m5burner_ai
+import m5burner_splitter
 import sim_verify
 
 # --------------------------------------------------------------------------- #
@@ -100,8 +101,8 @@ PIO_ARGV = [sys.executable, "-m", "platformio", "run"]
 
 MAX_PIO_LOG_CHARS = 4096
 # Allow kitchen-sink builds across all catalog features without length rejection.
-MAX_FEATURES = 32
-MAX_CONFIG_FIELDS = 48
+MAX_FEATURES = 48
+MAX_CONFIG_FIELDS = 128
 
 # --- QEMU / Simulation Verification ---------------------------------------- #
 # All pre-flash verification (pio check, esptool image-info, partition table
@@ -212,6 +213,29 @@ app.add_middleware(
         "model",
     ],
 )
+
+
+@app.exception_handler(HTTPException)
+async def _structured_http_exception_handler(
+    request: Request, exc: HTTPException
+) -> JSONResponse:
+    """Return top-level missing_fields when structured missing-config errors occur."""
+    if isinstance(exc.detail, dict) and "missing_fields" in exc.detail:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={
+                "detail": exc.detail.get("detail")
+                or exc.detail.get("error")
+                or "Missing required config fields",
+                "missing_fields": exc.detail["missing_fields"],
+            },
+            headers=exc.headers,
+        )
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.detail},
+        headers=exc.headers,
+    )
 
 # --------------------------------------------------------------------------- #
 # Catalog
@@ -633,6 +657,7 @@ _CONFIG_RULES: Dict[str, Tuple[str, Any]] = {
     "espnow_mesh_peer_mac": ("ESPNOW_MESH_PEER_MAC", lambda v, b: _mac_bytes(v, "espnow_mesh_peer_mac")),
     "espnow_mesh_interval_ms": ("ESPNOW_MESH_INTERVAL_MS", lambda v, b: f"{_bounded_int(v, 'espnow_mesh_interval_ms', 1000, 3600000)}UL"),
     "lora_chip": ("LORA_CHIP_SX1276", lambda v, b: _lora_chip_flag(v)),
+    "lora_band": ("LORA_FREQ_MHZ", lambda v, b: _lora_band_mhz(v)),
     "lora_freq_mhz": ("LORA_FREQ_MHZ", lambda v, b: _lora_freq_mhz(v)),
     "lora_cs_pin": ("LORA_CS_PIN", lambda v, b: str(validate_output_gpio(v, b, "lora_cs_pin"))),
     "lora_dio1_pin": ("LORA_DIO1_PIN", lambda v, b: str(validate_gpio(v, b, "lora_dio1_pin"))),
@@ -645,7 +670,60 @@ _CONFIG_RULES: Dict[str, Tuple[str, Any]] = {
     "web_portal_port": ("WEB_PORTAL_PORT", lambda v, b: str(_port(v, "web_portal_port"))),
     "web_portal_ap_ssid": ("WEB_PORTAL_AP_SSID", lambda v, b: cpp_escape(_full_match(_RE_SSID, v, "web_portal_ap_ssid"))),
     "web_portal_ap_pass": ("WEB_PORTAL_AP_PASS", lambda v, b: cpp_escape(_full_match(_RE_WIFI_PASS, v, "web_portal_ap_pass"))),
+    "usb_hid_mode": ("USB_HID_MODE", lambda v, b: cpp_escape(_full_match(_RE_SAFE_TEXT, v, "usb_hid_mode"))),
+    "cc1101_cs": ("CC1101_CS_PIN", lambda v, b: str(validate_output_gpio(v, b, "cc1101_cs"))),
+    "i2s_bclk": ("I2S_BCLK_PIN", lambda v, b: str(validate_output_gpio(v, b, "i2s_bclk"))),
+    "i2s_lrc": ("I2S_LRC_PIN", lambda v, b: str(validate_output_gpio(v, b, "i2s_lrc"))),
+    "i2s_dout": ("I2S_DOUT_PIN", lambda v, b: str(validate_output_gpio(v, b, "i2s_dout"))),
+    "pn532_sda": ("PN532_SDA", lambda v, b: str(validate_output_gpio(v, b, "pn532_sda"))),
+    "pn532_scl": ("PN532_SCL", lambda v, b: str(validate_output_gpio(v, b, "pn532_scl"))),
 }
+
+
+_LORA_BAND_MAP: Dict[str, float] = {
+    "433": 433.0,
+    "eu433": 433.0,
+    "470": 470.0,
+    "cn470": 470.0,
+    "868": 868.0,
+    "eu868": 868.0,
+    "915": 915.0,
+    "us915": 915.0,
+    "au915": 915.0,
+    "923": 923.0,
+    "as923": 923.0,
+}
+
+
+def _parse_lora_band_mhz(value: Any) -> float:
+    """Parse a LoRa band label ('915', '868', 'US915') or numeric MHz value."""
+    if isinstance(value, bool):
+        raise ValueError("lora_band: expected a frequency band string or number")
+    if isinstance(value, (int, float)):
+        freq = float(value)
+    else:
+        raw = _require_str(value, "lora_band").strip().lower()
+        if raw in _LORA_BAND_MAP:
+            freq = _LORA_BAND_MAP[raw]
+        else:
+            raw_num = raw.rstrip("mhz").strip()
+            try:
+                freq = float(raw_num)
+            except ValueError as exc:
+                raise ValueError(
+                    "lora_band: expected 433, 868, or 915 (MHz)"
+                ) from exc
+    if not 137.0 <= freq <= 1020.0:
+        raise ValueError("lora_band: frequency must be between 137.0 and 1020.0 MHz")
+    return freq
+
+
+def _lora_band_mhz(value: Any) -> str:
+    return f"{_parse_lora_band_mhz(value):.3f}f"
+
+
+is_pin_config_key = ai_validator.is_pin_config_key
+check_pin_conflicts = ai_validator.check_pin_conflicts
 
 
 def _lora_chip_flag(value: Any) -> str:
@@ -836,6 +914,15 @@ class AiForgeModuleRequest(AiBuildRequest):
     max_retries: int = Field(default=3, ge=0, le=3)
 
 
+class MergeSelectedFunctionsRequest(AiBuildRequest):
+    """Request payload for cross-firmware split-function merge, forge, compile & QEMU verify."""
+
+    selected_functions: List[m5burner_splitter.SelectedSplitFunctionInput] = Field(
+        ..., min_length=1, max_length=m5burner_splitter.MAX_SELECTED_MERGE_FUNCTIONS
+    )
+    max_retries: int = Field(default=3, ge=0, le=3)
+
+
 class SaveCustomModuleRequest(BaseModel):
     """Persist a verified forged custom_<slug>_mod.h into firmware_core & features_catalog.json."""
 
@@ -900,6 +987,14 @@ def resolve_board(board_id: str, catalog: Dict[str, Any]) -> Optional[Dict[str, 
     return None
 
 
+m5burner_splitter.configure_catalog_hooks(
+    load_catalog=load_catalog,
+    resolve_board=resolve_board,
+    unsupported_by_chip=_UNSUPPORTED_FEATURES_BY_CHIP,
+)
+app.include_router(m5burner_splitter.router)
+
+
 def resolve_request(
     req: BuildRequest,
     catalog: Dict[str, Any],
@@ -938,6 +1033,22 @@ def resolve_request(
             },
         )
 
+    compat_issues = [
+        reason
+        for fid in feature_ids
+        if (reason := ai_validator.check_feature_compatibility(board, by_id[fid])) is not None
+    ]
+    if compat_issues:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": "; ".join(compat_issues),
+                "issues": compat_issues,
+                "chip_family": board["chip_family"],
+                "vendor": board.get("vendor", ""),
+            },
+        )
+
     # Some catalog boards are documented but not compilable on the installed
     # PlatformIO platform (e.g. ESP32-P4: espressif32 9.x ships no board JSON).
     # Fail with a precise, actionable 400 instead of an opaque compiler error
@@ -967,13 +1078,29 @@ def resolve_request(
     # Which config keys are legal, given the enabled features?
     required: List[str] = []
     optional: List[str] = []
+    field_meta: Dict[str, Dict[str, Any]] = {}
     for fid in feature_ids:
-        for key in by_id[fid].get("config_fields", []) or []:
+        feat = by_id[fid]
+        raw_meta = feat.get("config_field_meta") or {}
+        raw_defaults = feat.get("config_defaults") or {}
+        for key in feat.get("config_fields", []) or []:
             if key not in required:
                 required.append(key)
-        for key in by_id[fid].get("optional_config_fields", []) or []:
+            meta_entry = raw_meta.get(key)
+            if isinstance(meta_entry, dict):
+                field_meta[key] = dict(meta_entry)
+            elif key in raw_defaults:
+                field_meta.setdefault(key, {"required": False, "default": raw_defaults[key]})
+            else:
+                field_meta.setdefault(key, {"required": True, "default": None})
+        for key in feat.get("optional_config_fields", []) or []:
             if key not in optional and key not in required:
                 optional.append(key)
+            meta_entry = raw_meta.get(key)
+            if isinstance(meta_entry, dict):
+                field_meta.setdefault(key, dict(meta_entry))
+            elif key in raw_defaults:
+                field_meta.setdefault(key, {"required": False, "default": raw_defaults[key]})
 
     allowed = set(required) | set(optional)
     unknown = sorted(set(req.config) - allowed)
@@ -987,17 +1114,23 @@ def resolve_request(
             },
         )
 
-    missing = [k for k in required if k not in req.config]
-    if missing:
-        raise HTTPException(
-            status_code=400,
-            detail={"error": "missing required config", "missing": missing},
-        )
+    # Normalize missing / empty ("") values so placeholder inputs backfill from
+    # features_catalog.json defaults before validating required fields.
+    merged: Dict[str, Any] = {}
+    for k, v in req.config.items():
+        if v is None:
+            continue
+        if isinstance(v, str) and v.strip() == "":
+            continue
+        merged[k] = v
 
-    # I2C modules (OLED, BME280, MPU6050) fall back to the board's default
-    # I2C pins when omitted. Similarly, IR Remote defaults ir_tx_pin to any
-    # built-in IR transmitter documented on the board when both IR pins are omitted.
-    merged: Dict[str, Any] = dict(req.config)
+    # Map lora_band (e.g. "915", "868") -> lora_freq_mhz when lora_freq_mhz is absent.
+    if "lora_radio" in feature_ids and "lora_band" in merged:
+        if "lora_freq_mhz" not in merged:
+            merged["lora_freq_mhz"] = _parse_lora_band_mhz(merged["lora_band"])
+        merged.pop("lora_band", None)
+
+    # 1) Backfill shared I2C bus pins first so general GPIOs never claim default SDA/SCL.
     i2c_defaults = board.get("default_i2c", {}) or {}
     for feat_id, sda_key, scl_key in (
         ("oled", "oled_sda", "oled_scl"),
@@ -1010,24 +1143,83 @@ def resolve_request(
             if scl_key not in merged and "scl" in i2c_defaults:
                 merged[scl_key] = i2c_defaults["scl"]
 
+    # 2) Backfill non-pin catalog defaults (skip lora_band alias when lora_freq_mhz applies).
+    for key in required + optional:
+        if key == "lora_band" or is_pin_config_key(key):
+            continue
+        if key in merged:
+            continue
+        default_val = field_meta.get(key, {}).get("default")
+        if default_val is not None:
+            merged[key] = default_val
+
+    # 3) Backfill pin defaults safely (unique unused safe_gpio for SPI CS & exclusive pins).
+    blocked_pins = set(board.get("blocked_strapping_gpio", []))
+    flash_pins = set(board.get("flash_reserved_gpio", []))
+    safe_list = [p for p in board.get("safe_gpio", []) if p not in blocked_pins and p not in flash_pins]
+    input_only_list = [
+        p for p in board.get("input_only_gpio", []) if p not in blocked_pins and p not in flash_pins
+    ]
+
+    used_pins: set[int] = set()
+    for cfg_k, cfg_v in merged.items():
+        if not isinstance(cfg_v, bool) and isinstance(cfg_v, int) and is_pin_config_key(cfg_k):
+            used_pins.add(cfg_v)
+
+    auto_pin_keys: List[str] = [k for k in required if is_pin_config_key(k)]
+    for opt_pin_key in ("lora_cs_pin", "sd_cs_pin", "ir_tx_pin"):
+        if opt_pin_key in allowed and opt_pin_key not in auto_pin_keys:
+            auto_pin_keys.append(opt_pin_key)
+
     built_in_pins = board.get("built_in_pins", {}) or {}
-    if "ir_remote" in feature_ids and "ir_tx_pin" not in merged and "ir_rx_pin" not in merged:
-        built_in_ir = built_in_pins.get("ir_tx")
-        if isinstance(built_in_ir, int):
-            merged["ir_tx_pin"] = built_in_ir
-        elif board.get("safe_gpio"):
-            used_pins = set(i2c_defaults.values()) if isinstance(i2c_defaults, dict) else set()
-            for cfg_k, cfg_v in merged.items():
-                if not isinstance(cfg_v, bool) and isinstance(cfg_v, int) and (
-                    cfg_k.endswith("_pin") or cfg_k.endswith("_sda") or cfg_k.endswith("_scl")
-                ):
-                    used_pins.add(cfg_v)
-            fallback_ir = next(
-                (p for p in board["safe_gpio"] if p not in used_pins),
-                None,
-            )
-            if fallback_ir is not None:
-                merged["ir_tx_pin"] = fallback_ir
+    for pin_key in auto_pin_keys:
+        if pin_key in merged:
+            continue
+        if pin_key == "ir_tx_pin" and "ir_rx_pin" in merged:
+            continue
+        candidates: List[int] = []
+        if pin_key == "ir_tx_pin" and isinstance(built_in_pins.get("ir_tx"), int):
+            candidates.append(int(built_in_pins["ir_tx"]))
+        meta_def = field_meta.get(pin_key, {}).get("default")
+        if isinstance(meta_def, int) and not isinstance(meta_def, bool):
+            candidates.append(meta_def)
+        if pin_key == "ultrasonic_echo_pin":
+            candidates.extend(input_only_list + safe_list)
+            allowed_pool = set(input_only_list) | set(safe_list)
+        else:
+            candidates.extend(safe_list)
+            allowed_pool = set(safe_list)
+
+        chosen = next(
+            (p for p in candidates if p in allowed_pool and p not in used_pins),
+            None,
+        )
+        if chosen is not None:
+            merged[pin_key] = chosen
+            used_pins.add(chosen)
+
+    # 4) Enforce truly required fields (no catalog default, or unassignable required pin).
+    missing: List[str] = []
+    for key in required:
+        meta_entry = field_meta.get(key, {})
+        has_default = meta_entry.get("default") is not None
+        if key not in merged or (isinstance(merged[key], str) and merged[key].strip() == ""):
+            if meta_entry.get("required", not has_default) or (
+                is_pin_config_key(key) and key in required
+            ):
+                missing.append(key)
+
+    if missing:
+        msg = f"Missing required config fields: {', '.join(missing)}"
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": msg,
+                "detail": msg,
+                "missing_fields": missing,
+                "missing": missing,
+            },
+        )
 
     # Render every supplied value through its typed rule.
     defines: List[Tuple[str, str]] = []
@@ -2002,7 +2194,9 @@ def m5burner_search(
     q: str = Query(default="", max_length=120),
     board: Optional[str] = Query(default=None, max_length=64),
     category: Optional[str] = Query(default=None, max_length=40),
-    limit: int = Query(default=12, ge=1, le=50),
+    limit: int = Query(default=12, ge=1, le=200),
+    strict_board: bool = Query(default=True),
+    sort_by: str = Query(default="rank", pattern="^(rank|downloads)$"),
 ) -> JSONResponse:
     """Query the live M5Burner feed (with local fallback), filtered & ranked by downloads/likes."""
     try:
@@ -2015,6 +2209,8 @@ def m5burner_search(
         category=category,
         limit=limit,
         catalog=catalog,
+        strict_board=strict_board,
+        sort_by=sort_by,
     )
     return JSONResponse(res, headers={"Cache-Control": "no-store"})
 
@@ -2041,7 +2237,19 @@ def _run_or_stream_pipeline(
             result = runner(ev_queue.put)
             ev_queue.put({"type": "complete", "payload": result})
         except HTTPException as exc:
-            ev_queue.put({"type": "error", "status": exc.status_code, "detail": exc.detail})
+            err_payload: Dict[str, Any] = {
+                "type": "error",
+                "status": exc.status_code,
+                "detail": exc.detail,
+            }
+            if isinstance(exc.detail, dict) and "missing_fields" in exc.detail:
+                err_payload["detail"] = (
+                    exc.detail.get("detail")
+                    or exc.detail.get("error")
+                    or "Missing required config fields"
+                )
+                err_payload["missing_fields"] = exc.detail["missing_fields"]
+            ev_queue.put(err_payload)
         except BuildFailure as exc:
             detail: Dict[str, Any] = {"error": exc.message}
             if exc.log:
@@ -2214,32 +2422,60 @@ def _execute_discover_and_merge(
         config=synth["config"],
         platform=req.platform,
     )
-    resolved = resolve_request(merged_req, catalog)
-    pio_ini = render_platformio_ini(
-        resolved,
-        catalog,
-        extra_flags=[m["flag"] for m in forged_modules],
-        extra_lib_deps=[lib for m in forged_modules for lib in (m.get("lib_deps") or [])],
-    )
-    user_cfg = render_user_config(resolved)
-    rule_errors, rule_logs = ai_validator.run_deterministic_rules(
-        board=resolved.board,
-        feature_ids=resolved.feature_ids,
-        partition=resolved.partition,
-        merged_config=resolved.merged_config,
-        catalog=catalog,
-        user_config_source=user_cfg,
-    )
-    merge_logs = list(synth["logs"]) + forge_logs + rule_logs
-    if rule_errors:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "error": "synthesized configuration failed validation",
-                "issues": rule_errors,
-                "validation_log": merge_logs,
-            },
+    try:
+        resolved = resolve_request(merged_req, catalog)
+        pio_ini = render_platformio_ini(
+            resolved,
+            catalog,
+            extra_flags=[m["flag"] for m in forged_modules],
+            extra_lib_deps=[lib for m in forged_modules for lib in (m.get("lib_deps") or [])],
         )
+        user_cfg = render_user_config(resolved)
+        rule_errors, rule_logs = ai_validator.run_deterministic_rules(
+            board=resolved.board,
+            feature_ids=resolved.feature_ids,
+            partition=resolved.partition,
+            merged_config=resolved.merged_config,
+            catalog=catalog,
+            user_config_source=user_cfg,
+        )
+        merge_logs = list(synth["logs"]) + forge_logs + rule_logs
+        if rule_errors:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "error": "synthesized configuration failed validation",
+                    "issues": rule_errors,
+                    "validation_log": merge_logs,
+                },
+            )
+    except HTTPException as exc:
+        if isinstance(exc.detail, dict):
+            err_summary = (
+                exc.detail.get("detail")
+                or exc.detail.get("error")
+                or "Stage 2 merge validation failed"
+            )
+            missing_list = exc.detail.get("missing_fields")
+            issue_list = exc.detail.get("issues")
+        else:
+            err_summary = str(exc.detail)
+            missing_list = None
+            issue_list = None
+        err_logs = list(synth["logs"]) + forge_logs
+        if isinstance(missing_list, list) and missing_list:
+            err_logs.append(f"Missing required config fields: {', '.join(map(str, missing_list))}")
+        elif isinstance(issue_list, list):
+            err_logs.extend(str(item) for item in issue_list)
+        emit({
+            "type": "stage",
+            "stage": 2,
+            "id": "merge",
+            "status": "error",
+            "summary": err_summary,
+            "log": err_logs,
+        })
+        raise
     forge_note = f" + {len(forged_modules)} forged C++ module(s)" if forged_modules else ""
     s2 = _stage(
         "merge",
@@ -2444,6 +2680,503 @@ def ai_forge_module(
             force_forge_functions=[req.requested_function],
             max_retries=req.max_retries,
         ),
+    )
+
+
+def _finalize_pipeline_payload(
+    *,
+    resolved: ResolvedBuild,
+    job_id: str,
+    simulation: Dict[str, Any],
+    pio_ini: str,
+    user_cfg: str,
+    merge_logs: List[str],
+    repair_logs: List[str],
+    references: List[Dict[str, Any]],
+    forged_modules: List[Dict[str, Any]],
+    requested_functions: List[str],
+    ai_used: bool,
+    summary: str,
+    stages: List[Dict[str, Any]],
+    emit: Callable[[Dict[str, Any]], None],
+) -> Dict[str, Any]:
+    """Assemble Stages 3-5, redact secrets in previews, and attach artifacts."""
+    s3, s4, s5 = stages[2], stages[3], stages[4]
+    emit({"type": "stage", "stage": 4, **s4})
+    for ln in (simulation.get("uart") or "").splitlines()[-40:]:
+        if ln.strip():
+            emit({"type": "uart", "line": ln.rstrip()})
+    emit({"type": "stage", "stage": 5, **s5})
+
+    resp = build_response(resolved, job_id, simulation, validation_log=merge_logs)
+    resp["references"] = references
+    preview = dict(
+        simulation.get("source_preview")
+        or {
+            "platformio_ini": pio_ini,
+            "user_config_h": user_cfg,
+            "main_cpp": (BASE_CORE / "src" / "main.cpp").read_text(encoding="utf-8"),
+            "modules": [],
+        }
+    )
+    if "user_config_h" in preview:
+        preview["user_config_h"] = ai_validator._redact_user_config(
+            str(preview["user_config_h"])
+        )
+    if forged_modules:
+        mod_files = list(preview.get("module_files") or [])
+        seen_paths = {mf.get("path") for mf in mod_files if isinstance(mf, dict)}
+        for fm in forged_modules:
+            arc = f"src/{fm['module_relpath']}"
+            if arc not in seen_paths:
+                mod_files.append({"path": arc, "content": fm["code"]})
+        preview["module_files"] = mod_files
+    resp["source_preview"] = preview
+    resp["forged_modules"] = forged_modules
+    resp["forged_module"] = forged_modules[0] if forged_modules else None
+    resp["repair_logs"] = repair_logs
+    resp["synthesized"] = {
+        "requested_functions": requested_functions,
+        "selected_features": resolved.feature_ids,
+        "partition": resolved.partition["file"],
+        "ai_used": ai_used,
+        "summary": summary,
+        "config": ai_validator._redact_config_dict(resolved.merged_config),
+    }
+    resp["stages"] = [stages[0], stages[1], s3, s4, s5]
+    return resp
+
+
+def _execute_merge_selected_functions(
+    req: MergeSelectedFunctionsRequest,
+    creds: Optional[ai_validator.AiCredentials],
+    catalog: Dict[str, Any],
+    emit: Callable[[Dict[str, Any]], None],
+) -> Dict[str, Any]:
+    """Cross-firmware split-function merge: catalog #ifdef modules + GitHub-backed AI forge + compile + QEMU."""
+    board = resolve_board(req.board_id, catalog)
+    if board is None:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": "unknown board_id",
+                "invalid": req.board_id,
+                "valid": sorted(catalog["boards"]),
+            },
+        )
+    if board.get("buildable", True) is False:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": "board is not buildable on this host",
+                "board_id": board["board_id"],
+                "notes": board.get("notes", ""),
+            },
+        )
+
+    by_id = {f["id"]: f for f in catalog["features"]}
+
+    # --- Step 1: Collect parent firmware references & GitHub contexts --- #
+    emit({
+        "type": "stage",
+        "stage": 1,
+        "id": "discover",
+        "status": "running",
+        "summary": "Resolving cross-firmware parent repos & GitHub module references...",
+        "log": [],
+    })
+
+    disc_logs: List[str] = []
+    references_by_key: Dict[str, Dict[str, Any]] = {}
+    catalog_requests: List[str] = []
+    forge_items: List[m5burner_splitter.SelectedSplitFunctionInput] = []
+    forge_meta_entries: List[Dict[str, Any]] = []
+    merged_sources_meta: List[Dict[str, Any]] = []
+
+    for item in req.selected_functions:
+        fw_name = (item.source_firmware_name or "M5Burner Custom").strip()
+        gh_url = m5burner_ai._sanitize_github_url(
+            item.source_github
+            or ((item.forge_spec or {}).get("github_url") if isinstance(item.forge_spec, dict) else "")
+        )
+        ref_key = (item.source_fid or fw_name).lower()
+        if ref_key not in references_by_key:
+            references_by_key[ref_key] = {
+                "fid": item.source_fid or re.sub(r"[^a-z0-9]+", "_", fw_name.lower()).strip("_")[:48] or "ref",
+                "name": fw_name,
+                "author": item.source_author or "Community",
+                "category": item.category or "custom",
+                "description": f"Cross-firmware source for {item.function_name}",
+                "github": gh_url,
+                "downloads": int(item.downloads or 0),
+                "likes": None,
+                "tags": [],
+                "matched_functions": [item.function_name],
+                "source": "splitter",
+            }
+        else:
+            mf = references_by_key[ref_key]["matched_functions"]
+            if item.function_name not in mf:
+                mf.append(item.function_name)
+
+        if item.mapped_module_id:
+            if item.mapped_module_id not in by_id:
+                raise HTTPException(
+                    status_code=400,
+                    detail={
+                        "error": "unknown mapped_module_id",
+                        "invalid": item.mapped_module_id,
+                        "func_id": item.func_id,
+                    },
+                )
+            if item.mapped_module_id not in catalog_requests:
+                catalog_requests.append(item.mapped_module_id)
+            merged_sources_meta.append({
+                "func_id": item.func_id,
+                "function_name": item.function_name,
+                "source_firmware_name": fw_name,
+                "source_github": gh_url,
+                "mode": "catalog",
+                "mapped_module_id": item.mapped_module_id,
+            })
+        else:
+            forge_items.append(item)
+            meta_entry: Dict[str, Any] = {
+                "func_id": item.func_id,
+                "function_name": item.function_name,
+                "source_firmware_name": fw_name,
+                "source_github": gh_url,
+                "mode": "forged",
+                "mapped_module_id": None,
+            }
+            forge_meta_entries.append(meta_entry)
+            merged_sources_meta.append(meta_entry)
+
+    references = sorted(
+        references_by_key.values(),
+        key=lambda r: int(r.get("downloads") or 0),
+        reverse=True,
+    )
+    disc_logs.append(
+        f"Cherry-picked {len(req.selected_functions)} function(s) across {len(references)} M5Burner firmware(s): "
+        + ", ".join(r["name"] for r in references)
+    )
+    disc_logs.append(
+        f"Plan: {len(catalog_requests)} catalog #ifdef module(s) + {len(forge_items)} custom AI-forged module(s)"
+    )
+
+    github_contexts: List[Tuple[m5burner_splitter.SelectedSplitFunctionInput, str, Dict[str, Any], List[str], List[str]]] = []
+    used_slugs: set[str] = set()
+    for idx, f_item in enumerate(forge_items):
+        spec = f_item.forge_spec if isinstance(f_item.forge_spec, dict) else {}
+        requested_fn = str(spec.get("requested_function") or f_item.function_name).strip()[:240]
+        raw_slug = str(spec.get("slug") or ai_module_forge.make_module_slug(requested_fn)).strip().lower()
+        unique_slug = m5burner_splitter.allocate_unique_slug(raw_slug, used_slugs)
+        parent_gh = m5burner_ai._sanitize_github_url(
+            f_item.source_github or spec.get("github_url")
+        )
+        gh_ref, gh_files, gh_libs, gh_logs = ai_module_forge.lookup_github_reference(
+            requested_fn,
+            board["board_id"],
+            catalog,
+            explicit_github_url=parent_gh or None,
+            source_firmware_name=f_item.source_firmware_name,
+            source_author=f_item.source_author,
+            downloads=f_item.downloads,
+        )
+        for lib in spec.get("suggested_lib_deps") or []:
+            norm = ai_module_forge.normalize_lib_dep(str(lib))
+            if norm and norm not in gh_libs:
+                gh_libs.append(norm)
+        disc_logs.extend(gh_logs)
+        github_contexts.append((f_item, unique_slug, gh_ref, gh_files, gh_libs))
+        forge_meta_entries[idx]["forged_slug"] = unique_slug
+
+    s1 = _stage(
+        "discover",
+        "Cross-Firmware Selection & GitHub Context",
+        "success",
+        f"{len(references)} source firmware(s) · {len(catalog_requests)} catalog + {len(forge_items)} forged",
+        disc_logs,
+    )
+    emit({"type": "discovery", "references": references})
+    emit({"type": "stage", "stage": 1, **s1})
+
+    # --- Step 2: Catalog Mapping + Defaults + AI Custom Module Forge ---- #
+    emit({
+        "type": "stage",
+        "stage": 2,
+        "id": "merge",
+        "status": "running",
+        "summary": "Merging catalog #ifdef modules, GPIOs & forging custom C++ drivers...",
+        "log": [],
+    })
+
+    unsupported = _UNSUPPORTED_FEATURES_BY_CHIP.get(board["chip_family"], frozenset())
+    combined_explicit = list(dict.fromkeys([*catalog_requests, *req.features]))
+    feature_ids, map_logs = m5burner_ai._deterministic_map_features(
+        [],
+        combined_explicit,
+        None,
+        board,
+        catalog,
+        unsupported,
+    )
+
+    if not feature_ids and not github_contexts:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": f"No selected functions are supported on {board['chip_family']}",
+                "issues": map_logs or ["All selected functions were incompatible with target chip"],
+            },
+        )
+
+    merged_config, cfg_warnings = m5burner_ai._synthesize_safe_config(
+        board, feature_ids, catalog, req.config
+    )
+    # Auto-fill safe lab defaults for any omitted required network/service fields
+    # when merging cherry-picked M5Burner functions so builds compile cleanly out-of-the-box.
+    splitter_service_defaults: Dict[str, str] = {
+        "wifi_ssid": "ESP-Studio-Lab",
+        "wifi_pass": "configureme123",
+        "mqtt_broker": "test.mosquitto.org",
+        "webhook_url": "https://httpbin.org/post",
+        "ws_host": "echo.websocket.events",
+        "ota_password": "otapassword1",
+    }
+    auto_filled_network: List[str] = []
+    for fid in feature_ids:
+        for req_k in by_id[fid].get("config_fields", []) or []:
+            if req_k in splitter_service_defaults and (
+                req_k not in merged_config or str(merged_config[req_k]).strip() == ""
+            ):
+                merged_config[req_k] = splitter_service_defaults[req_k]
+                auto_filled_network.append(req_k)
+
+    synth_logs = list(map_logs) + list(cfg_warnings)
+    if auto_filled_network:
+        synth_logs.append(
+            "Applied splitter lab defaults for omitted field(s): "
+            + ", ".join(auto_filled_network)
+            + " (update before field deployment)"
+        )
+
+    custom_header_source: Optional[str] = None
+    ai_used = False
+    summary_text = (
+        f"Cross-firmware merge ({len(feature_ids)} catalog + {len(github_contexts)} forged modules)"
+    )
+
+    if req.custom_rule_prompt and creds is not None:
+        custom_synth = m5burner_ai.synthesize_functions(
+            board=board,
+            catalog=catalog,
+            requested_functions=[fn.function_name for fn in req.selected_functions],
+            explicit_features=feature_ids,
+            user_config=merged_config,
+            custom_rule_prompt=req.custom_rule_prompt,
+            references=references,
+            unsupported_features=unsupported,
+            creds=creds,
+        )
+        custom_header_source = custom_synth.get("custom_header_source")
+        ai_used = bool(custom_synth.get("ai_used"))
+        if custom_synth.get("summary"):
+            summary_text = str(custom_synth["summary"])[:220]
+        synth_logs.extend(custom_synth.get("logs") or [])
+        feature_ids = custom_synth["feature_ids"]
+        merged_config = custom_synth["config"]
+
+    forged_modules: List[Dict[str, Any]] = []
+    forge_logs: List[str] = []
+    for f_item, unique_slug, gh_ref, gh_files, gh_libs in github_contexts:
+        spec = f_item.forge_spec if isinstance(f_item.forge_spec, dict) else {}
+        requested_fn = str(spec.get("requested_function") or f_item.function_name).strip()[:240]
+        forged, flogs = ai_module_forge.synthesize_custom_module(
+            requested_function=requested_fn,
+            board=board,
+            github_ref=gh_ref,
+            github_files=gh_files,
+            discovered_libs=gh_libs,
+            custom_rule_prompt=req.custom_rule_prompt,
+            creds=creds,
+            slug_override=unique_slug,
+        )
+        forged_modules.append(forged)
+        forge_logs.extend(flogs)
+        emit({
+            "type": "forge_module",
+            "slug": forged["slug"],
+            "filename": forged["filename"],
+            "github_url": forged["github_url"],
+            "lib_deps": forged["lib_deps"],
+        })
+
+    merged_req = BuildRequest(
+        board_id=board["board_id"],
+        features=feature_ids,
+        config=merged_config,
+        platform=req.platform,
+    )
+    try:
+        resolved = resolve_request(merged_req, catalog)
+        pio_ini = render_platformio_ini(
+            resolved,
+            catalog,
+            extra_flags=[m["flag"] for m in forged_modules],
+            extra_lib_deps=[lib for m in forged_modules for lib in (m.get("lib_deps") or [])],
+        )
+        user_cfg = render_user_config(resolved)
+        rule_errors, rule_logs = ai_validator.run_deterministic_rules(
+            board=resolved.board,
+            feature_ids=resolved.feature_ids,
+            partition=resolved.partition,
+            merged_config=resolved.merged_config,
+            catalog=catalog,
+            user_config_source=user_cfg,
+        )
+        merge_logs = synth_logs + forge_logs + rule_logs
+        if rule_errors:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "error": "merged cross-firmware configuration failed validation",
+                    "issues": rule_errors,
+                    "validation_log": merge_logs,
+                },
+            )
+    except HTTPException as exc:
+        err_summary = (
+            exc.detail.get("error") if isinstance(exc.detail, dict) else str(exc.detail)
+        )
+        err_logs = synth_logs + forge_logs
+        if isinstance(exc.detail, dict) and isinstance(exc.detail.get("issues"), list):
+            err_logs.extend(str(x) for x in exc.detail["issues"])
+        emit({
+            "type": "stage",
+            "stage": 2,
+            "id": "merge",
+            "status": "error",
+            "summary": err_summary,
+            "log": err_logs,
+        })
+        raise
+
+    forge_note = f" + {len(forged_modules)} forged C++ module(s)" if forged_modules else ""
+    s2 = _stage(
+        "merge",
+        "AI C++ Function Forge & Merge",
+        "success",
+        f"{len(resolved.feature_ids)} catalog module(s){forge_note} · {resolved.partition['file']}",
+        merge_logs,
+    )
+    emit({"type": "synthesis", "features": resolved.feature_ids, "partition": resolved.partition["file"]})
+    emit({"type": "stage", "stage": 2, **s2})
+
+    # --- Step 3 & 4: Self-Healing PlatformIO Compile -> QEMU Boot Test -- #
+    emit({
+        "type": "stage",
+        "stage": 3,
+        "id": "compile",
+        "status": "running",
+        "summary": f"Compiling unified {board['board_id']} .bin via PlatformIO" + (" (self-healing armed)..." if forged_modules else "..."),
+        "log": [f"pio run ({board['board_id']})"],
+    })
+
+    def on_compile_progress(event: str, data: Dict[str, Any]) -> None:
+        if event == "compiled":
+            sz = data.get("size_bytes")
+            s3_done = _stage(
+                "compile",
+                "PlatformIO Compile" + (" (Self-Healing)" if forged_modules else ""),
+                "success",
+                f"firmware.bin built ({sz:,} B) · {data.get('partition')}",
+                [f"pio run ({board['board_id']})", f"firmware.bin size: {sz:,} bytes"],
+            )
+            emit({"type": "stage", "stage": 3, **s3_done})
+            emit({
+                "type": "stage",
+                "stage": 4,
+                "id": "boot",
+                "status": "running",
+                "summary": f"Booting 4 MB image in QEMU ({board['chip_family']})...",
+                "log": ["Running pio check, esptool image-info, and 4s QEMU boot..."],
+            })
+
+    repair_logs: List[str] = []
+    if forged_modules:
+        job_id, simulation, forged_modules, repair_logs = ai_module_forge.forge_compile_and_heal_many(
+            compile_fn=compile_firmware,
+            resolved=resolved,
+            catalog=catalog,
+            forged_modules=forged_modules,
+            custom_header_source=custom_header_source,
+            creds=creds,
+            max_retries=req.max_retries,
+            on_progress=on_compile_progress,
+            emit=emit,
+        )
+    else:
+        job_id, simulation = compile_firmware(
+            resolved,
+            catalog,
+            custom_header_source=custom_header_source,
+            on_progress=on_compile_progress,
+        )
+
+    s3 = _compile_stage(resolved, simulation)
+    if repair_logs:
+        s3["log"] = list(s3.get("log") or []) + repair_logs
+    s4 = _boot_stage(simulation)
+    s5 = _flash_stage(job_id, simulation)
+
+    resp = _finalize_pipeline_payload(
+        resolved=resolved,
+        job_id=job_id,
+        simulation=simulation,
+        pio_ini=pio_ini,
+        user_cfg=user_cfg,
+        merge_logs=merge_logs,
+        repair_logs=repair_logs,
+        references=references,
+        forged_modules=forged_modules,
+        requested_functions=[fn.function_name for fn in req.selected_functions],
+        ai_used=ai_used or any(fm.get("ai_used") for fm in forged_modules),
+        summary=summary_text,
+        stages=[s1, s2, s3, s4, s5],
+        emit=emit,
+    )
+    resp["merged_sources"] = merged_sources_meta
+    return resp
+
+
+@app.post("/api/m5burner/merge-selected-functions", status_code=201)
+def m5burner_merge_selected_functions(
+    req: MergeSelectedFunctionsRequest,
+    request: Request,
+    stream: bool = Query(default=False),
+):
+    """Merge cherry-picked functions across multiple M5Burner firmwares into one verified .bin."""
+    try:
+        creds = ai_validator.extract_ai_credentials(request.headers)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={"error": str(exc)}) from exc
+
+    try:
+        catalog = load_catalog()
+    except CatalogError as exc:
+        logger.error("catalog unusable: %s", exc)
+        raise HTTPException(
+            status_code=503, detail="feature catalog unavailable"
+        ) from exc
+
+    wants_stream = stream or (
+        "application/x-ndjson" in (request.headers.get("accept") or "").lower()
+    )
+    return _run_or_stream_pipeline(
+        wants_stream,
+        lambda emit: _execute_merge_selected_functions(req, creds, catalog, emit),
     )
 
 
