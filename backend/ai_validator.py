@@ -390,6 +390,16 @@ def built_in_pin_for_key(board: Dict[str, Any], pin_key: str) -> Optional[int]:
                 if pin is not None:
                     return pin
 
+    # XIAO ESP32-S3 + Wio-SX1262 B2B LoRa module defaults CS to GPIO 41.
+    board_id = str(board.get("board_id") or "").lower()
+    variant = str(board.get("arduino_variant") or "").lower()
+    if pin_key == "lora_cs_pin" and (
+        board_id in ("seeed_xiao_esp32s3", "xiao_esp32s3_plus")
+        or variant in ("xiao_esp32s3", "xiao_esp32s3_plus")
+    ):
+        if 41 not in blocked and 41 not in flash_reserved:
+            return 41
+
     return None
 
 
@@ -398,12 +408,21 @@ def is_built_in_pin_for_key(board: Dict[str, Any], pin_key: str, pin: int) -> bo
     return built_in_pin_for_key(board, pin_key) == pin
 
 
+_DEFAULT_UART0_PINS_BY_CHIP: Dict[str, Tuple[int, ...]] = {
+    "ESP32": (1, 3),
+    "ESP32-S3": (43, 44),
+}
+
+
 def auto_assign_pin_pools(board: Dict[str, Any]) -> Tuple[List[int], List[int]]:
     """Return (safe_pins, input_only_pins) excluding strapping, flash, and UART0 reserved pins."""
+    chip_family = str(board.get("chip_family") or "")
     excluded = (
         set(board.get("blocked_strapping_gpio", []))
         | set(board.get("flash_reserved_gpio", []))
         | set(board.get("uart0_reserved_gpio", []))
+        | set(board.get("uart0_gpio", []))
+        | set(_DEFAULT_UART0_PINS_BY_CHIP.get(chip_family, ()))
     )
     safe = [p for p in board.get("safe_gpio", []) if p not in excluded]
     input_only = [p for p in board.get("input_only_gpio", []) if p not in excluded]
