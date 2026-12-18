@@ -344,6 +344,72 @@ def pin_role_category(key: str) -> str:
     return "exclusive"
 
 
+def built_in_pin_for_key(board: Dict[str, Any], pin_key: str) -> Optional[int]:
+    """Return a safe onboard pin from `board.built_in_pins` for `pin_key`, or None."""
+    built_in = board.get("built_in_pins")
+    if not isinstance(built_in, dict) or not built_in:
+        return None
+
+    blocked = set(board.get("blocked_strapping_gpio", []))
+    flash_reserved = set(board.get("flash_reserved_gpio", []))
+
+    def _valid_int(val: Any) -> Optional[int]:
+        if isinstance(val, int) and not isinstance(val, bool) and val >= 0:
+            if val not in blocked and val not in flash_reserved:
+                return val
+        return None
+
+    direct_candidates = [pin_key]
+    if pin_key.endswith("_pin"):
+        direct_candidates.append(pin_key[:-4])
+    for cand_key in direct_candidates:
+        if cand_key in built_in:
+            pin = _valid_int(built_in[cand_key])
+            if pin is not None:
+                return pin
+
+    sub_map = (
+        ("tft_", ("tft",)),
+        ("sd_", ("sd_spi", "sd")),
+        ("lora_", ("lora", "lora_spi")),
+    )
+    for prefix, container_keys in sub_map:
+        if not pin_key.startswith(prefix):
+            continue
+        signal = pin_key[len(prefix) :]
+        if signal.endswith("_pin"):
+            signal = signal[:-4]
+        for container_key in container_keys:
+            sub = built_in.get(container_key)
+            if not isinstance(sub, dict):
+                continue
+            if container_key == "tft" and sub.get("interface") == "8bit_parallel":
+                continue
+            if signal in sub:
+                pin = _valid_int(sub[signal])
+                if pin is not None:
+                    return pin
+
+    return None
+
+
+def is_built_in_pin_for_key(board: Dict[str, Any], pin_key: str, pin: int) -> bool:
+    """Return True when `pin` matches the board's declared onboard pin for `pin_key`."""
+    return built_in_pin_for_key(board, pin_key) == pin
+
+
+def auto_assign_pin_pools(board: Dict[str, Any]) -> Tuple[List[int], List[int]]:
+    """Return (safe_pins, input_only_pins) excluding strapping, flash, and UART0 reserved pins."""
+    excluded = (
+        set(board.get("blocked_strapping_gpio", []))
+        | set(board.get("flash_reserved_gpio", []))
+        | set(board.get("uart0_reserved_gpio", []))
+    )
+    safe = [p for p in board.get("safe_gpio", []) if p not in excluded]
+    input_only = [p for p in board.get("input_only_gpio", []) if p not in excluded]
+    return safe, input_only
+
+
 def check_feature_compatibility(
     board: Dict[str, Any],
     feature: Dict[str, Any],
@@ -412,7 +478,11 @@ def check_pin_conflicts(
             errors.append(f"{key}: GPIO{raw} is a blocked boot-strapping pin")
         elif raw in flash_reserved:
             errors.append(f"{key}: GPIO{raw} is reserved for internal SPI flash")
-        elif raw not in safe and raw not in input_only:
+        elif (
+            raw not in safe
+            and raw not in input_only
+            and not is_built_in_pin_for_key(board, key, raw)
+        ):
             errors.append(f"{key}: GPIO{raw} is unavailable on {board['board_id']}")
 
     for prefix, pair in sorted(i2c_prefixes.items()):
