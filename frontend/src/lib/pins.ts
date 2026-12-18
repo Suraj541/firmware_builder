@@ -221,6 +221,53 @@ export function boardPins(board: Board): number[] {
   ].sort((a, b) => a - b);
 }
 
+/** Return a safe onboard pin from `board.built_in_pins` for `pinKey`, if any. */
+export function builtInPinForKey(
+  board: Board,
+  pinKey: string,
+): number | undefined {
+  const builtIn = board.built_in_pins as Record<string, unknown> | undefined;
+  if (!builtIn) return undefined;
+
+  const blocked = new Set(board.blocked_strapping_gpio ?? []);
+  const flashReserved = new Set(board.flash_reserved_gpio ?? []);
+  const validInt = (val: unknown): number | undefined =>
+    typeof val === "number" &&
+    Number.isInteger(val) &&
+    val >= 0 &&
+    !blocked.has(val) &&
+    !flashReserved.has(val)
+      ? val
+      : undefined;
+
+  const directKeys = pinKey.endsWith("_pin")
+    ? [pinKey, pinKey.slice(0, -4)]
+    : [pinKey];
+  for (const cand of directKeys) {
+    const pin = validInt(builtIn[cand]);
+    if (pin !== undefined) return pin;
+  }
+
+  const subMap: ReadonlyArray<readonly [string, readonly string[]]> = [
+    ["tft_", ["tft"]],
+    ["sd_", ["sd_spi", "sd"]],
+    ["lora_", ["lora", "lora_spi"]],
+  ];
+  for (const [prefix, containerKeys] of subMap) {
+    if (!pinKey.startsWith(prefix)) continue;
+    let signal = pinKey.slice(prefix.length);
+    if (signal.endsWith("_pin")) signal = signal.slice(0, -4);
+    for (const ck of containerKeys) {
+      const sub = builtIn[ck] as Record<string, unknown> | undefined;
+      if (!sub || typeof sub !== "object") continue;
+      if (ck === "tft" && sub.interface === "8bit_parallel") continue;
+      const pin = validInt(sub[signal]);
+      if (pin !== undefined) return pin;
+    }
+  }
+  return undefined;
+}
+
 /** Why `pin` cannot be used for `feature`, or null when it is usable. */
 export function pinBlockReason(
   board: Board,
@@ -234,8 +281,11 @@ export function pinBlockReason(
   if (board.flash_reserved_gpio?.includes(pin)) {
     return "reserved for internal SPI flash";
   }
+  const builtInMatch = pinKey ? builtInPinForKey(board, pinKey) === pin : false;
   const available =
-    board.safe_gpio.includes(pin) || board.input_only_gpio.includes(pin);
+    board.safe_gpio.includes(pin) ||
+    board.input_only_gpio.includes(pin) ||
+    builtInMatch;
   if (!available) {
     return "unavailable on board";
   }
@@ -259,7 +309,13 @@ export function pinOptions(
   taken: ReadonlyMap<number, string> = new Map(),
   pinKey?: string,
 ): PinOption[] {
-  return boardPins(board).map((pin) => {
+  const builtInPin = pinKey ? builtInPinForKey(board, pinKey) : undefined;
+  const base = boardPins(board);
+  const pins =
+    builtInPin !== undefined && !base.includes(builtInPin)
+      ? [...base, builtInPin].sort((a, b) => a - b)
+      : base;
+  return pins.map((pin) => {
     const blocked = pinBlockReason(board, feature, pin, pinKey);
     if (blocked) return { pin, disabled: true, reason: blocked };
     const owner = taken.get(pin);
@@ -318,23 +374,39 @@ function preferredPinForKey(
 ): number | undefined {
   if (key.endsWith("_sda")) return board.default_i2c?.sda;
   if (key.endsWith("_scl")) return board.default_i2c?.scl;
-  if (key === "ir_tx_pin" && typeof board.built_in_pins?.ir_tx === "number") {
-    return board.built_in_pins.ir_tx;
-  }
+  const builtInPin = builtInPinForKey(board, key);
+  if (builtInPin !== undefined) return builtInPin;
   if (pinRoleCategory(key) === "spi_cs") {
     const feat = featureForPinKey(catalog, key);
-    const metaDef = feat?.config_field_meta?.[key]?.default ?? feat?.config_defaults?.[key];
+    const metaDef =
+      feat?.config_field_meta?.[key]?.default ?? feat?.config_defaults?.[key];
     return typeof metaDef === "number" ? metaDef : undefined;
   }
   return undefined;
 }
 
-function orderedAutoKeys(enabled: readonly string[]): string[] {
+function autoBoardPins(board: Board): number[] {
+  const uart0Reserved = new Set(board.uart0_reserved_gpio ?? []);
+  return boardPins(board).filter((p) => !uart0Reserved.has(p));
+}
+
+function orderedAutoKeys(board: Board, enabled: readonly string[]): string[] {
   const raw = enabled.flatMap((fid) => AUTO_PIN_FIELDS[fid] ?? []);
-  // Assign shared I2C keys first so single-pin/CS modules never steal default_i2c.
+  // Assign shared I2C first, then onboard built_in_pins, so generic pins never steal them.
   const i2c = raw.filter((k) => k.endsWith("_sda") || k.endsWith("_scl"));
-  const rest = raw.filter((k) => !k.endsWith("_sda") && !k.endsWith("_scl"));
-  return [...i2c, ...rest];
+  const builtIn = raw.filter(
+    (k) =>
+      !k.endsWith("_sda") &&
+      !k.endsWith("_scl") &&
+      builtInPinForKey(board, k) !== undefined,
+  );
+  const rest = raw.filter(
+    (k) =>
+      !k.endsWith("_sda") &&
+      !k.endsWith("_scl") &&
+      builtInPinForKey(board, k) === undefined,
+  );
+  return [...i2c, ...builtIn, ...rest];
 }
 
 function pickValidSharedAware(
@@ -352,9 +424,30 @@ function pickValidSharedAware(
   });
 }
 
+function fillAutoPins(
+  catalog: Catalog,
+  board: Board,
+  autoKeys: readonly string[],
+  next: Record<string, number>,
+): void {
+  const autoPool = autoBoardPins(board);
+  for (const key of autoKeys) {
+    if (key in next) continue;
+    const feature = featureForPinKey(catalog, key) ?? defaultFeatureForKey(key);
+    const preferred = preferredPinForKey(catalog, board, key);
+    const candidates =
+      preferred === undefined ? autoPool : [preferred, ...autoPool];
+    const pick = pickValidSharedAware(candidates, board, feature, key, next);
+    if (pick !== undefined) {
+      next[key] = pick;
+    }
+  }
+}
+
 /**
  * Keep every valid pin choice, then fill the rest with defaults (I2C shares
- * default_i2c; SPI CS & exclusive pins get distinct unused safe GPIOs).
+ * default_i2c; built_in_pins honored first; SPI CS & exclusive pins get distinct
+ * unused safe GPIOs excluding uart0_reserved_gpio).
  */
 export function reconcilePins(
   catalog: Catalog,
@@ -362,7 +455,7 @@ export function reconcilePins(
   enabled: readonly string[],
   current: Readonly<Record<string, number>>,
 ): Record<string, number> {
-  const autoKeys = orderedAutoKeys(enabled);
+  const autoKeys = orderedAutoKeys(board, enabled);
   const enabledAllKeys = new Set(enabled.flatMap((fid) => PIN_FIELDS[fid] ?? []));
   const next: Record<string, number> = {};
 
@@ -377,17 +470,7 @@ export function reconcilePins(
     if (!collides) next[key] = value;
   }
 
-  for (const key of autoKeys) {
-    if (key in next) continue;
-    const feature = featureForPinKey(catalog, key) ?? defaultFeatureForKey(key);
-    const preferred = preferredPinForKey(catalog, board, key);
-    const candidates =
-      preferred === undefined ? boardPins(board) : [preferred, ...boardPins(board)];
-    const pick = pickValidSharedAware(candidates, board, feature, key, next);
-    if (pick !== undefined) {
-      next[key] = pick;
-    }
-  }
+  fillAutoPins(catalog, board, autoKeys, next);
 
   // Preserve valid optional pins (e.g., tft_sck_pin, ir_rx_pin) if explicitly supplied.
   for (const [key, value] of Object.entries(current)) {
@@ -407,8 +490,8 @@ export function reconcilePins(
  * Honour the user's explicit pin choices even when they collide, so a conflict
  * is surfaced as a live alert instead of being silently auto-corrected.
  *
- * Unset primary & SPI CS keys are filled cleanly with unused safe GPIOs
- * (distinct SPI CS lines) while allowing I2C sensors/OLED to share SDA/SCL.
+ * Unset primary & SPI CS keys check board.built_in_pins first, then fill cleanly
+ * with unused safe GPIOs (excluding uart0_reserved_gpio) while allowing shared I2C.
  */
 export function assignPins(
   catalog: Catalog,
@@ -416,7 +499,7 @@ export function assignPins(
   enabled: readonly string[],
   current: Readonly<Record<string, number>>,
 ): Record<string, number> {
-  const autoKeys = orderedAutoKeys(enabled);
+  const autoKeys = orderedAutoKeys(board, enabled);
   const enabledAllKeys = new Set(enabled.flatMap((fid) => PIN_FIELDS[fid] ?? []));
   const next: Record<string, number> = {};
 
@@ -427,17 +510,7 @@ export function assignPins(
     next[key] = value;
   }
 
-  for (const key of autoKeys) {
-    if (key in next) continue;
-    const feature = featureForPinKey(catalog, key) ?? defaultFeatureForKey(key);
-    const preferred = preferredPinForKey(catalog, board, key);
-    const candidates =
-      preferred === undefined ? boardPins(board) : [preferred, ...boardPins(board)];
-    const pick = pickValidSharedAware(candidates, board, feature, key, next);
-    if (pick !== undefined) {
-      next[key] = pick;
-    }
-  }
+  fillAutoPins(catalog, board, autoKeys, next);
 
   return next;
 }
@@ -473,6 +546,8 @@ const PIN_KEY_LABEL: Record<string, string> = {
   tft_cs_pin: "TFT CS",
   sd_cs_pin: "SD CS",
   lora_cs_pin: "LoRa CS",
+  ir_tx_pin: "IR TX Pin",
+  ir_rx_pin: "IR RX Pin",
   cc1101_cs: "CC1101 CS",
   i2s_bclk: "I2S BCLK",
   i2s_lrc: "I2S LRC",
