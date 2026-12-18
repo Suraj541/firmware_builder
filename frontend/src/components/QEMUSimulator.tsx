@@ -5,6 +5,7 @@ import { StageStatusIcon } from "@/components/ESPFirmwareStudio";
 import type {
   BackendStage,
   DiscoverMergeResult,
+  ForgedModuleMeta,
   M5BurnerItem,
 } from "@/lib/studioApi";
 import type { Board } from "@/types/catalog";
@@ -17,6 +18,10 @@ export interface QEMUSimulatorProps {
   uartLines: readonly string[];
   building: boolean;
   result: DiscoverMergeResult | null;
+  savingModule: boolean;
+  savedFeatureIds: readonly string[];
+  saveModuleError: string | null;
+  onSaveCustomModule: (mod: ForgedModuleMeta) => void;
   onClearUart: () => void;
   onOpenFlasher: () => void;
   onOpenMixer: () => void;
@@ -32,6 +37,10 @@ export function QEMUSimulator({
   uartLines,
   building,
   result,
+  savingModule,
+  savedFeatureIds,
+  saveModuleError,
+  onSaveCustomModule,
   onClearUart,
   onOpenFlasher,
   onOpenMixer,
@@ -69,23 +78,56 @@ export function QEMUSimulator({
 
   const sourceTabs = useMemo(() => {
     if (!result?.source_preview) return [];
+    const preview = result.source_preview;
+    const modEntries: Array<{ id: string; label: string; content: string }> = [];
+    const seenLabels = new Set<string>();
+
+    // Prefer forged custom modules first so custom_<slug>_mod.h appears prominently
+    for (const fm of result.forged_modules ?? []) {
+      const label = `src/${fm.module_relpath}`;
+      if (!seenLabels.has(label) && fm.code) {
+        seenLabels.add(label);
+        modEntries.push({
+          id: `custom_${fm.slug}`,
+          label,
+          content: fm.code,
+        });
+      }
+    }
+
+    for (const mf of preview.module_files ?? []) {
+      if (mf?.path && mf?.content && !seenLabels.has(mf.path)) {
+        seenLabels.add(mf.path);
+        modEntries.push({
+          id: `mf_${mf.path}`,
+          label: mf.path,
+          content: mf.content,
+        });
+      }
+    }
+
+    for (const [idx, m] of (preview.modules ?? []).entries()) {
+      if (typeof m === "object" && m !== null && "path" in m && "content" in m) {
+        if (!seenLabels.has(m.path) && m.content) {
+          seenLabels.add(m.path);
+          modEntries.push({ id: `mod_${idx}`, label: m.path, content: m.content });
+        }
+      }
+    }
+
     const items = [
-      { id: "main_cpp", label: "src/main.cpp", content: result.source_preview.main_cpp },
+      ...modEntries,
+      { id: "main_cpp", label: "src/main.cpp", content: preview.main_cpp },
       {
         id: "user_config_h",
         label: "src/user_config.h",
-        content: result.source_preview.user_config_h,
+        content: preview.user_config_h,
       },
       {
         id: "platformio_ini",
         label: "platformio.ini",
-        content: result.source_preview.platformio_ini,
+        content: preview.platformio_ini,
       },
-      ...(result.source_preview.modules ?? []).map((m, idx) => ({
-        id: `mod_${idx}`,
-        label: m.path,
-        content: m.content,
-      })),
     ];
     return items.filter((t) => Boolean(t.content));
   }, [result]);
@@ -550,9 +592,85 @@ export function QEMUSimulator({
               ) : null}
             </header>
 
+            {/* Forged Custom AI Module Banner + Save to Permanent Catalog CTA */}
+            {(result?.forged_modules ?? []).length > 0 ? (
+              <div className="bg-dark-surface-container border-b border-dark-outline-variant px-gutter-lg py-gutter-sm flex flex-col gap-1.5">
+                {result?.forged_modules?.map((fm) => {
+                  const isSaved = savedFeatureIds.includes(fm.feature_id);
+                  return (
+                    <div
+                      key={fm.slug}
+                      className="flex flex-wrap items-center justify-between gap-gutter-sm"
+                    >
+                      <div className="flex flex-col min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono text-mono-sm text-dark-primary">
+                            src/{fm.module_relpath}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-safe-container text-on-safe-container font-mono text-[10px]">
+                            QEMU Verified ({fm.attempts ?? 1} attempt
+                            {(fm.attempts ?? 1) > 1 ? "s" : ""})
+                          </span>
+                          {(fm.lib_deps ?? []).map((lib) => (
+                            <span
+                              key={lib}
+                              className="px-1.5 py-0.5 rounded bg-dark-secondary-container text-dark-on-secondary-container font-mono text-[10px]"
+                            >
+                              {lib}
+                            </span>
+                          ))}
+                        </div>
+                        {fm.github_url ? (
+                          <a
+                            href={fm.github_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-mono text-[11px] text-dark-on-surface-variant hover:text-dark-primary truncate"
+                          >
+                            GitHub Ref: {fm.github_url} ↗
+                          </a>
+                        ) : null}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={savingModule || isSaved}
+                        onClick={() => onSaveCustomModule(fm)}
+                        className={`inline-flex items-center gap-1.5 px-gutter-md py-1.5 rounded-md font-label text-label-sm transition-colors duration-state-change shrink-0 ${
+                          isSaved
+                            ? "bg-safe-container text-on-safe-container"
+                            : "bg-dark-primary text-dark-on-primary hover:bg-dark-secondary"
+                        } disabled:opacity-65`}
+                      >
+                        <span
+                          className="material-symbols-outlined"
+                          style={{ fontSize: "16px" }}
+                          aria-hidden="true"
+                        >
+                          {isSaved ? "check_circle" : "bookmark_add"}
+                        </span>
+                        <span>
+                          {isSaved
+                            ? "Saved to Permanent Catalog"
+                            : savingModule
+                              ? "Saving Module..."
+                              : "Save Module to Permanent Catalog"}
+                        </span>
+                      </button>
+                    </div>
+                  );
+                })}
+                {saveModuleError ? (
+                  <p className="font-mono text-[11px] text-blocked">
+                    {saveModuleError}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
             <pre className="bg-dark-surface-container-lowest p-gutter-md font-mono text-mono-sm text-dark-on-surface-variant overflow-x-auto max-h-80 overflow-y-auto leading-relaxed whitespace-pre">
               {selectedSource?.content ??
-                "// Merged platformio.ini, user_config.h, and src/main.cpp will appear here after compilation."}
+                "// Merged platformio.ini, user_config.h, custom_*_mod.h, and src/main.cpp will appear here after compilation."}
             </pre>
           </article>
         </section>
