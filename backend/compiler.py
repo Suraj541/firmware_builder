@@ -52,6 +52,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import uuid
 import zipfile
 from pathlib import Path
@@ -79,6 +80,7 @@ BASE_CORE = PROJECT_ROOT / "firmware_core"
 CATALOG_PATH = PROJECT_ROOT / "features_catalog.json"
 OUTPUT_DIR = BACKEND_DIR / "compiled_bins"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+SHARED_LIBDEPS_DIR = BACKEND_DIR / ".pio_cache" / "libdeps"
 
 # The SPA is the only permitted origin. Never "*": this endpoint spawns a
 # compiler and must not be callable from arbitrary web pages.
@@ -219,16 +221,29 @@ app.add_middleware(
 async def _structured_http_exception_handler(
     request: Request, exc: HTTPException
 ) -> JSONResponse:
-    """Return top-level missing_fields when structured missing-config errors occur."""
-    if isinstance(exc.detail, dict) and "missing_fields" in exc.detail:
+    """Return consistent top-level detail, invalid_fields, and missing_fields on 4xx."""
+    if isinstance(exc.detail, dict) and any(
+        k in exc.detail for k in ("missing_fields", "invalid_fields", "issues", "fields")
+    ):
+        issues = exc.detail.get("issues")
+        detail_msg = (
+            exc.detail.get("detail")
+            or ("; ".join(str(x) for x in issues) if isinstance(issues, list) and issues else None)
+            or exc.detail.get("error")
+            or "Invalid configuration"
+        )
+        content: Dict[str, Any] = {"detail": detail_msg}
+        if "missing_fields" in exc.detail:
+            content["missing_fields"] = exc.detail["missing_fields"]
+        if "invalid_fields" in exc.detail:
+            content["invalid_fields"] = exc.detail["invalid_fields"]
+        elif isinstance(exc.detail.get("fields"), dict):
+            content["invalid_fields"] = exc.detail["fields"]
+        if "issues" in exc.detail:
+            content["issues"] = exc.detail["issues"]
         return JSONResponse(
             status_code=exc.status_code,
-            content={
-                "detail": exc.detail.get("detail")
-                or exc.detail.get("error")
-                or "Missing required config fields",
-                "missing_fields": exc.detail["missing_fields"],
-            },
+            content=content,
             headers=exc.headers,
         )
     return JSONResponse(
@@ -347,6 +362,22 @@ def load_catalog() -> Dict[str, Any]:
             ):
                 raise CatalogError(f"board '{board_id}' has invalid {gpio_key}")
 
+        # Runtime normalization for UART0 defaults and XIAO ESP32-S3 LoRa CS (GPIO41).
+        chip = board.get("chip_family")
+        if chip == "ESP32" and "uart0_reserved_gpio" not in board:
+            board["uart0_reserved_gpio"] = [1, 3]
+        elif chip == "ESP32-S3" and "uart0_reserved_gpio" not in board:
+            board["uart0_reserved_gpio"] = [43, 44]
+        if board.get("board_id") in ("seeed_xiao_esp32s3", "xiao_esp32s3_plus") or str(
+            board.get("arduino_variant") or ""
+        ).lower() in ("xiao_esp32s3", "xiao_esp32s3_plus"):
+            if 41 not in board["safe_gpio"]:
+                board["safe_gpio"] = sorted(set(board["safe_gpio"]) | {41})
+            built_in = board.setdefault("built_in_pins", {})
+            if isinstance(built_in, dict):
+                built_in.setdefault("lora_cs", 41)
+                built_in.setdefault("lora", {"cs": 41, "dio1": 39, "rst": 42, "busy": 40})
+
     for rule_name, rule in rules.items():
         if rule_name == "resolution":
             continue
@@ -430,14 +461,12 @@ _RE_HOSTNAME = re.compile(
     r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)*"
 )
 
-# Printable ASCII with '"' (0x22) and '\' (0x5C) excluded. Those are the two
-# characters that can terminate or escape a C++ string literal, so excluding
-# them removes the injection primitive at the character-set level. Newlines and
-# control characters are excluded by construction.
-_RE_SAFE_TEXT = re.compile(r"[\x20-\x21\x23-\x5B\x5D-\x7E]{1,64}")
+# Printable ASCII (`0x20-0x7E`): '"' and '\' are allowed and safely escaped
+# into C++ string literals via cpp_escape(). Control chars/newlines stay excluded.
+_RE_SAFE_TEXT = re.compile(r"[\x20-\x7E]{1,64}")
 
-# Wi-Fi SSID: 1..32 bytes of the same safe set.
-_RE_SSID = re.compile(r"[\x20-\x21\x23-\x5B\x5D-\x7E]{1,32}")
+# Wi-Fi SSID: 1..32 bytes of printable ASCII (escaped via cpp_escape()).
+_RE_SSID = re.compile(r"[\x20-\x7E]{1,32}")
 
 # WPA2 passphrase: 8..63 printable ASCII; quotes and backslashes are escaped via cpp_escape().
 _RE_WIFI_PASS = re.compile(r"[\x20-\x7E]{8,63}")
@@ -551,16 +580,18 @@ def validate_output_gpio(value: Any, board: Dict[str, Any], field: str) -> int:
 
 
 def cpp_escape(value: str) -> str:
-    """Render a Python string as a C++ narrow string literal.
+    """Render a Python string as a C++17 narrow string literal.
 
-    Defence in depth. Validation already restricts the character set, but
-    escaping here means a future relaxation of a rule cannot become code
-    execution inside the generated header.
+    Properly escapes `\\`, `"`, `\\n`, `\\r`, `\\t`, and non-printable/non-ASCII
+    UTF-8 bytes (using fixed 3-digit octal `\\NNN` so adjacent hex digits can
+    never be swallowed by a C++ `\\x` escape sequence).
     """
-    out = []
+    out: List[str] = []
     for ch in value:
-        if ch in ('"', "\\"):
-            out.append("\\" + ch)
+        if ch == "\\":
+            out.append("\\\\")
+        elif ch == '"':
+            out.append('\\"')
         elif ch == "\n":
             out.append("\\n")
         elif ch == "\r":
@@ -570,7 +601,8 @@ def cpp_escape(value: str) -> str:
         elif 0x20 <= ord(ch) <= 0x7E:
             out.append(ch)
         else:
-            out.append("\\x%02x" % ord(ch))
+            for byte in ch.encode("utf-8"):
+                out.append(f"\\{byte:03o}")
     return '"' + "".join(out) + '"'
 
 
@@ -962,7 +994,14 @@ class SaveCustomModuleRequest(BaseModel):
 class ResolvedBuild:
     """Everything needed to render and compile, fully validated."""
 
-    __slots__ = ("board", "feature_ids", "partition", "defines", "merged_config")
+    __slots__ = (
+        "board",
+        "feature_ids",
+        "partition",
+        "defines",
+        "merged_config",
+        "custom_rule_prompt",
+    )
 
     def __init__(
         self,
@@ -971,12 +1010,14 @@ class ResolvedBuild:
         partition: Dict[str, Any],
         defines: List[Tuple[str, str]],
         merged_config: Optional[Dict[str, Any]] = None,
+        custom_rule_prompt: Optional[str] = None,
     ) -> None:
         self.board = board
         self.feature_ids = feature_ids
         self.partition = partition
         self.defines = defines
         self.merged_config = dict(merged_config or {})
+        self.custom_rule_prompt = custom_rule_prompt
 
 
 def resolve_board(board_id: str, catalog: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -1118,25 +1159,45 @@ def resolve_request(
             elif key in raw_defaults:
                 field_meta.setdefault(key, {"required": False, "default": raw_defaults[key]})
 
-    allowed = set(required) | set(optional)
+    allowed = set(required) | set(optional) | {
+        k for k in ai_validator._EXPLICIT_PIN_KEYS if k in _CONFIG_RULES
+    }
     unknown = sorted(set(req.config) - allowed)
     if unknown:
+        unknown_fields = {
+            k: f"Invalid {k}: not valid for selected features" for k in unknown
+        }
         raise HTTPException(
             status_code=400,
             detail={
                 "error": "config keys not valid for the selected features",
+                "detail": "; ".join(unknown_fields.values()),
                 "invalid": unknown,
+                "invalid_fields": unknown_fields,
                 "allowed": sorted(allowed),
             },
         )
 
-    # Normalize missing / empty ("") values so placeholder inputs backfill from
-    # features_catalog.json defaults before validating required fields.
+    def _is_required_field(key: str) -> bool:
+        meta = field_meta.get(key, {})
+        if "required" in meta:
+            return bool(meta["required"])
+        return key in required and meta.get("default") is None
+
+    # Normalize missing / empty ("") values and "Auto" on optional pin overrides
+    # so they coerce to catalog defaults / None / auto-assign instead of failing.
     merged: Dict[str, Any] = {}
     for k, v in req.config.items():
         if v is None:
             continue
         if isinstance(v, str) and v.strip() == "":
+            continue
+        if (
+            is_pin_config_key(k)
+            and isinstance(v, str)
+            and v.strip().lower() == "auto"
+            and not _is_required_field(k)
+        ):
             continue
         merged[k] = v
 
@@ -1231,6 +1292,9 @@ def resolve_request(
 
     if missing:
         msg = f"Missing required config fields: {', '.join(missing)}"
+        missing_invalid = {
+            k: f"Invalid {k}: missing required value" for k in missing
+        }
         raise HTTPException(
             status_code=400,
             detail={
@@ -1238,22 +1302,36 @@ def resolve_request(
                 "detail": msg,
                 "missing_fields": missing,
                 "missing": missing,
+                "invalid_fields": missing_invalid,
             },
         )
 
     # Render every supplied value through its typed rule.
     defines: List[Tuple[str, str]] = []
     errors: Dict[str, str] = {}
+    invalid_fields: Dict[str, str] = {}
     for key, raw in merged.items():
         rule = _CONFIG_RULES.get(key)
         if rule is None:
             errors[key] = "no validation rule is defined for this field"
+            invalid_fields[key] = f"Invalid {key}: no validation rule is defined"
             continue
         macro, render = rule
         try:
             rendered = render(raw, board)
         except ValueError as exc:
-            errors[key] = str(exc)
+            err_text = str(exc)
+            errors[key] = err_text
+            clean_reason = (
+                err_text[len(key) + 1 :].strip()
+                if err_text.startswith(f"{key}:")
+                else err_text
+            )
+            if key in ai_validator._SENSITIVE_CONFIG_KEYS:
+                invalid_fields[key] = f"Invalid {key}: {clean_reason}"
+            else:
+                shown = json.dumps(raw) if isinstance(raw, str) else repr(raw)
+                invalid_fields[key] = f"Invalid {key}: {shown} — {clean_reason}"
             continue
         # A boolean flag renders to "" ; emit a #define only when true, so a
         # `relay_active_low: false` request does not leave a defined macro that
@@ -1263,27 +1341,133 @@ def resolve_request(
         defines.append((macro, rendered))
 
     if errors:
+        detail_msg = "; ".join(invalid_fields.values())
         raise HTTPException(
             status_code=400,
-            detail={"error": "invalid config values", "fields": errors},
+            detail={
+                "error": detail_msg,
+                "detail": detail_msg,
+                "invalid_fields": invalid_fields,
+                "fields": errors,
+            },
         )
 
     pin_errors, _pin_log = ai_validator.check_pin_conflicts(board, feature_ids, merged)
     if pin_errors:
+        pin_invalid: Dict[str, str] = {}
+        for key in merged:
+            if not is_pin_config_key(key):
+                continue
+            key_pat = re.compile(rf"\b{re.escape(key)}\b")
+            matched = [issue for issue in pin_errors if key_pat.search(issue)]
+            if matched:
+                pin_invalid[key] = f"Invalid {key}: {matched[0]}"
+        if not pin_invalid:
+            pin_invalid["gpio_pins"] = "; ".join(pin_errors)
+        detail_msg = "; ".join(pin_errors)
         raise HTTPException(
             status_code=400,
             detail={
                 "error": "GPIO pin conflict",
+                "detail": detail_msg,
                 "issues": pin_errors,
+                "invalid_fields": pin_invalid,
             },
         )
 
-    return ResolvedBuild(board, feature_ids, partition, defines, merged_config=merged)
+    return ResolvedBuild(
+        board,
+        feature_ids,
+        partition,
+        defines,
+        merged_config=merged,
+        custom_rule_prompt=getattr(req, "custom_rule_prompt", None),
+    )
 
 
 # --------------------------------------------------------------------------- #
 # Code generation
 # --------------------------------------------------------------------------- #
+
+
+_ALLOWED_PIO_SECTION_RE = re.compile(r"^\[(?:platformio|env:[A-Za-z0-9_.\-]{1,64})\]$")
+_ALLOWED_PIO_PLATFORMIO_KEYS = frozenset({"libdeps_dir"})
+_ALLOWED_PIO_ENV_KEYS = frozenset(
+    {
+        "platform",
+        "board",
+        "framework",
+        "monitor_speed",
+        "upload_speed",
+        "build_unflags",
+        "build_flags",
+        "board_build.variant",
+        "board_upload.flash_size",
+        "board_build.partitions",
+        "lib_ignore",
+        "lib_deps",
+    }
+)
+
+
+def validate_platformio_ini(ini_text: str) -> str:
+    """Enforce a strict section & key allowlist on generated platformio.ini.
+
+    Blocks `extra_scripts`, `upload_command`, arbitrary INI keys, shell command
+    prefixes (`!`), backticks, and shell/variable substitutions (`$(`, `${`).
+    """
+    if "\x00" in ini_text:
+        raise ValueError("platformio.ini contains NUL byte")
+
+    section: Optional[str] = None
+    for lineno, raw_line in enumerate(ini_text.splitlines(), start=1):
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith((";", "#")):
+            continue
+        if stripped.startswith("["):
+            if not _ALLOWED_PIO_SECTION_RE.fullmatch(stripped):
+                raise ValueError(
+                    f"platformio.ini line {lineno}: disallowed section {stripped!r}"
+                )
+            section = stripped
+            continue
+
+        if section is None:
+            raise ValueError(
+                f"platformio.ini line {lineno}: key/value outside section"
+            )
+
+        is_cont = raw_line[:1].isspace()
+        if is_cont:
+            val = stripped
+            if re.match(r"^[A-Za-z_][A-Za-z0-9_.]*\s*=", val):
+                raise ValueError(
+                    f"platformio.ini line {lineno}: disallowed indented key assignment in {val!r}"
+                )
+        elif "=" in raw_line:
+            key, val = raw_line.split("=", 1)
+            key = key.strip()
+            val = val.strip()
+            allowed_keys = (
+                _ALLOWED_PIO_PLATFORMIO_KEYS
+                if section == "[platformio]"
+                else _ALLOWED_PIO_ENV_KEYS
+            )
+            if key not in allowed_keys:
+                raise ValueError(
+                    f"platformio.ini line {lineno}: disallowed key {key!r} in {section}"
+                )
+        else:
+            raise ValueError(
+                f"platformio.ini line {lineno}: malformed INI line {stripped!r}"
+            )
+
+        if val.startswith("!") or any(tok in val for tok in ("`", "$(", "${")):
+            raise ValueError(
+                f"platformio.ini line {lineno}: unsafe shell hook or expansion in {val!r}"
+            )
+
+    return ini_text
 
 
 def render_platformio_ini(
@@ -1296,8 +1480,8 @@ def render_platformio_ini(
     """Render platformio.ini.
 
     Every interpolated token originates from features_catalog.json or validated
-    forged module specs (`_RE_IDENT` / `normalize_lib_dep`). No raw request
-    string is used here, so this file cannot be injected into.
+    forged module specs (`_RE_IDENT` / `normalize_lib_dep`), shares a persistent
+    `libdeps_dir` cache, and passes `validate_platformio_ini()` strict key allowlist.
     """
     board = resolved.board
     by_id = {f["id"]: f for f in catalog["features"]}
@@ -1349,6 +1533,9 @@ def render_platformio_ini(
 
     lines = [
         "; AUTO-GENERATED by backend/compiler.py -- do not edit.",
+        "[platformio]",
+        f"libdeps_dir = {SHARED_LIBDEPS_DIR.as_posix()}",
+        "",
         f"[env:{board['board_id']}]",
         f"platform = {board['platform']}",
         f"board = {pio_board}",
@@ -1385,15 +1572,19 @@ def render_platformio_ini(
     if libs:
         lines.append("lib_deps =")
         lines += [f"    {lib}" for lib in libs]
-    return "\n".join(lines) + "\n"
+    return validate_platformio_ini("\n".join(lines) + "\n")
 
 
-def render_user_config(resolved: ResolvedBuild) -> str:
+def render_user_config(
+    resolved: ResolvedBuild,
+    custom_rule_prompt: Optional[str] = None,
+) -> str:
     """Render src/user_config.h from already-validated, already-escaped macros.
 
     `resolved.defines` contains only canonical tokens produced by the typed rules
-    in _CONFIG_RULES. No raw request text reaches this function, so the header
-    cannot contain injected preprocessor directives.
+    in _CONFIG_RULES. Optional `custom_rule_prompt` is escaped via `cpp_escape()`
+    (`\\`, `\"`, `\\n`, `\\r`) so multi-line or quoted AI behavior rules cannot
+    break C++ preprocessor syntax.
     """
     out = [
         "#pragma once",
@@ -1403,6 +1594,17 @@ def render_user_config(resolved: ResolvedBuild) -> str:
     for macro, rendered in resolved.defines:
         # An empty rendered value is a boolean flag: emit a bare #define.
         out.append(cpp_define(macro, rendered).rstrip())
+    prompt_val = (
+        custom_rule_prompt
+        if custom_rule_prompt is not None
+        else getattr(resolved, "custom_rule_prompt", None)
+    )
+    if (
+        isinstance(prompt_val, str)
+        and prompt_val.strip()
+        and not any(m == "AI_CUSTOM_RULE_PROMPT" for m, _ in resolved.defines)
+    ):
+        out.append(cpp_define("AI_CUSTOM_RULE_PROMPT", cpp_escape(prompt_val.strip())).rstrip())
     out.append("")
     return "\n".join(out) + "\n"
 
@@ -1658,6 +1860,41 @@ def _inject_forged_modules(
     return extra_flags, extra_libs
 
 
+_ACTIVE_JOBS_LOCK = threading.Lock()
+_ACTIVE_JOBS: Dict[str, Dict[str, Any]] = {}
+_RE_CANCEL_JOB_ID = re.compile(r"[A-Za-z0-9_\-]{1,64}")
+
+
+def _register_job(job_id: str) -> threading.Event:
+    cancel_ev = threading.Event()
+    with _ACTIVE_JOBS_LOCK:
+        _ACTIVE_JOBS[job_id] = {
+            "job_id": job_id,
+            "processes": [],
+            "cancel_event": cancel_ev,
+            "cancelled": False,
+        }
+    return cancel_ev
+
+
+def _register_job_process(job_id: str, proc: Any) -> None:
+    if proc is None:
+        return
+    terminate_now = False
+    with _ACTIVE_JOBS_LOCK:
+        entry = _ACTIVE_JOBS.get(job_id)
+        if entry is not None:
+            entry["processes"].append(proc)
+            terminate_now = bool(entry.get("cancelled") or entry["cancel_event"].is_set())
+    if terminate_now:
+        sim_verify._terminate_proc_tree(proc)
+
+
+def _unregister_job(job_id: str) -> None:
+    with _ACTIVE_JOBS_LOCK:
+        _ACTIVE_JOBS.pop(job_id, None)
+
+
 def compile_firmware(
     resolved: ResolvedBuild,
     catalog: Dict[str, Any],
@@ -1681,19 +1918,32 @@ def compile_firmware(
     chip_family = board["chip_family"]
     temp_dir = Path(tempfile.mkdtemp(prefix="esp_build_"))
     job_id = uuid.uuid4().hex
+    cancel_event = _register_job(job_id)
+    if on_progress is not None:
+        on_progress("job_started", {"job_id": job_id, "board_id": board["board_id"]})
 
     try:
+        SHARED_LIBDEPS_DIR.mkdir(parents=True, exist_ok=True)
         project_dir = temp_dir / "proj"
-        shutil.copytree(BASE_CORE, project_dir)
+        shutil.copytree(
+            BASE_CORE,
+            project_dir,
+            ignore=shutil.ignore_patterns(".pio", "__pycache__"),
+        )
 
         _inject_custom_rule_header(project_dir, custom_header_source)
         extra_flags, extra_libs = _inject_forged_modules(project_dir, forged_modules)
-        pio_ini_text = render_platformio_ini(
-            resolved,
-            catalog,
-            extra_flags=extra_flags,
-            extra_lib_deps=extra_libs,
-        )
+        try:
+            pio_ini_text = validate_platformio_ini(
+                render_platformio_ini(
+                    resolved,
+                    catalog,
+                    extra_flags=extra_flags,
+                    extra_lib_deps=extra_libs,
+                )
+            )
+        except ValueError as exc:
+            raise BuildFailure(str(exc), status=400) from exc
         user_cfg_text = render_user_config(resolved)
         (project_dir / "platformio.ini").write_text(pio_ini_text, encoding="utf-8")
         (project_dir / "src" / "user_config.h").write_text(user_cfg_text, encoding="utf-8")
@@ -1705,27 +1955,83 @@ def compile_firmware(
                 "PlatformIO not found; run: pip install -U platformio", status=500
             )
 
+        collected_lines: List[str] = []
         try:
-            proc = subprocess.run(
+            proc = subprocess.Popen(
                 launcher,                   # fixed argv list, never a string
                 cwd=str(project_dir),
-                capture_output=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL,
                 text=True,
-                timeout=BUILD_TIMEOUT_SECONDS,
+                bufsize=1,
+                encoding="utf-8",
+                errors="replace",
                 shell=False,                # explicit: never a shell
                 env={**os.environ, "PLATFORMIO_SETTING_ENABLE_TELEMETRY": "No"},
             )
+            _register_job_process(job_id, proc)
         except FileNotFoundError as exc:
             raise BuildFailure(
                 "PlatformIO not found; run: pip install -U platformio", status=500
             ) from exc
-        except subprocess.TimeoutExpired as exc:
-            raise BuildFailure(
-                f"build exceeded {BUILD_TIMEOUT_SECONDS}s", status=504
-            ) from exc
 
-        if proc.returncode != 0:
-            combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
+        pio_done = threading.Event()
+
+        def _pump_pio() -> None:
+            stream = getattr(proc, "stdout", None)
+            if stream is None:
+                pio_done.set()
+                return
+            try:
+                iterator = iter(stream.readline, "") if hasattr(stream, "readline") else iter(stream)
+                for raw_line in iterator:
+                    clean = str(raw_line).rstrip("\r\n")
+                    collected_lines.append(clean)
+                    if on_progress is not None and clean:
+                        on_progress("pio_line", {"job_id": job_id, "line": clean})
+            except (OSError, ValueError):
+                pass
+            finally:
+                pio_done.set()
+
+        reader = threading.Thread(target=_pump_pio, name=f"pio-{job_id[:8]}", daemon=True)
+        reader.start()
+
+        deadline = time.monotonic() + float(BUILD_TIMEOUT_SECONDS)
+        while not pio_done.is_set():
+            if cancel_event.is_set():
+                sim_verify._terminate_proc_tree(proc)
+                raise BuildFailure(
+                    "build cancelled by user",
+                    log="\n".join(collected_lines)[-MAX_PIO_LOG_CHARS:],
+                    status=499,
+                )
+            if time.monotonic() >= deadline:
+                sim_verify._terminate_proc_tree(proc)
+                raise BuildFailure(
+                    f"build exceeded {BUILD_TIMEOUT_SECONDS}s",
+                    log="\n".join(collected_lines)[-MAX_PIO_LOG_CHARS:],
+                    status=504,
+                )
+            pio_done.wait(timeout=0.15)
+
+        if cancel_event.is_set():
+            sim_verify._terminate_proc_tree(proc)
+            raise BuildFailure(
+                "build cancelled by user",
+                log="\n".join(collected_lines)[-MAX_PIO_LOG_CHARS:],
+                status=499,
+            )
+
+        try:
+            rc = proc.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            sim_verify._terminate_proc_tree(proc)
+            rc = -1
+
+        if rc != 0:
+            combined = "\n".join(collected_lines)
             raise BuildFailure(
                 "firmware compilation failed",
                 log=combined[-MAX_PIO_LOG_CHARS:],
@@ -1790,19 +2096,35 @@ def compile_firmware(
             resolved.partition["file"], chip_family
         )
         flash_mb = int(board.get("flash_size_mb") or 4)
-        simulation = simulate_in_qemu(
-            project_dir,
-            env_name,
-            chip_family,
-            resolved.feature_ids,
-            output_dir=OUTPUT_DIR,
-            artifacts=artifacts,
-            ota_capable=bool(resolved.partition.get("ota_capable")),
-            max_app_bytes=max_app_bytes,
-            flash_size_mb=flash_mb,
-            cdc_on_boot=bool(board.get("cdc_on_boot")),
+        sim_verify.set_active_verify_hooks(
+            cancel_event=cancel_event,
+            on_process=lambda p: _register_job_process(job_id, p),
+            on_uart_line=(
+                (lambda ln: on_progress("uart", {"job_id": job_id, "line": ln}))
+                if on_progress is not None
+                else None
+            ),
         )
+        try:
+            simulation = simulate_in_qemu(
+                project_dir,
+                env_name,
+                chip_family,
+                resolved.feature_ids,
+                output_dir=OUTPUT_DIR,
+                artifacts=artifacts,
+                ota_capable=bool(resolved.partition.get("ota_capable")),
+                max_app_bytes=max_app_bytes,
+                flash_size_mb=flash_mb,
+                cdc_on_boot=bool(board.get("cdc_on_boot")),
+            )
+        finally:
+            sim_verify.clear_active_verify_hooks()
+        if cancel_event.is_set():
+            _cleanup_job_artifacts(job_id)
+            raise BuildFailure("build cancelled by user", status=499)
         simulation["size_bytes"] = bin_dst.stat().st_size
+        simulation["pio_log"] = collected_lines[-120:]
         if not simulation["ok"]:
             _cleanup_job_artifacts(job_id)
             raise BuildFailure(
@@ -1881,6 +2203,7 @@ def compile_firmware(
         )
         return job_id, simulation
     finally:
+        _unregister_job(job_id)
         shutil.rmtree(temp_dir, ignore_errors=True)
 
 
@@ -1972,12 +2295,14 @@ def _validation_stage(
 def _compile_stage(resolved: ResolvedBuild, simulation: Dict[str, Any]) -> Dict[str, Any]:
     size_bytes = simulation.get("size_bytes")
     size_note = f" ({size_bytes:,} B)" if isinstance(size_bytes, int) else ""
+    pio_tail = [str(ln) for ln in (simulation.get("pio_log") or []) if str(ln).strip()][-30:]
     return _stage(
         STAGE_COMPILE,
         "PlatformIO Compile",
         "success",
         f"firmware.bin built{size_note} · {resolved.partition['file']}",
-        [
+        pio_tail
+        + [
             f"pio run ({resolved.board['board_id']})",
             f"partition table {resolved.partition['file']} applied",
             *(
@@ -1990,9 +2315,9 @@ def _compile_stage(resolved: ResolvedBuild, simulation: Dict[str, Any]) -> Dict[
 
 
 def _boot_stage(simulation: Dict[str, Any]) -> Dict[str, Any]:
-    """Stage 3. "skipped" maps to the UI's "warning" tone: not a failure."""
+    """Stage 4. Preserve "skipped" cleanly for unsupported QEMU targets/chips."""
     status = simulation["status"]
-    ui_status = {"passed": "success", "failed": "error", "skipped": "warning"}[status]
+    ui_status = {"passed": "success", "failed": "error", "skipped": "skipped"}[status]
     return _stage(
         STAGE_BOOT,
         "QEMU Simulation Boot Test",
@@ -2108,6 +2433,37 @@ def get_catalog() -> JSONResponse:
 def build(req: BuildRequest) -> JSONResponse:
     """Validate, compile, verify/simulate, store artifacts, return the job."""
     return _run_build(req)
+
+
+@app.post("/api/build/{job_id}/cancel")
+def cancel_build(job_id: str) -> JSONResponse:
+    """Terminate active pio.exe and qemu-system-*.exe processes for `job_id`."""
+    if not _RE_CANCEL_JOB_ID.fullmatch(job_id):
+        raise HTTPException(status_code=400, detail="invalid job id")
+    with _ACTIVE_JOBS_LOCK:
+        entry = _ACTIVE_JOBS.get(job_id)
+        if entry is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Active build job '{job_id}' not found",
+            )
+        entry["cancelled"] = True
+        entry["cancel_event"].set()
+        procs = list(entry["processes"])
+    killed = 0
+    for proc in procs:
+        sim_verify._terminate_proc_tree(proc)
+        killed += 1
+    return JSONResponse(
+        status_code=200,
+        content={
+            "job_id": job_id,
+            "cancelled": True,
+            "terminated_processes": killed,
+            "status": "cancelled",
+        },
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.post("/api/ai-validate-and-build", status_code=201)
@@ -2265,13 +2621,24 @@ def _run_or_stream_pipeline(
                 "status": exc.status_code,
                 "detail": exc.detail,
             }
-            if isinstance(exc.detail, dict) and "missing_fields" in exc.detail:
+            if isinstance(exc.detail, dict) and any(
+                k in exc.detail for k in ("missing_fields", "invalid_fields", "issues", "fields")
+            ):
+                issues = exc.detail.get("issues")
                 err_payload["detail"] = (
                     exc.detail.get("detail")
+                    or ("; ".join(str(x) for x in issues) if isinstance(issues, list) and issues else None)
                     or exc.detail.get("error")
-                    or "Missing required config fields"
+                    or "Build validation failed"
                 )
-                err_payload["missing_fields"] = exc.detail["missing_fields"]
+                if "missing_fields" in exc.detail:
+                    err_payload["missing_fields"] = exc.detail["missing_fields"]
+                if "invalid_fields" in exc.detail:
+                    err_payload["invalid_fields"] = exc.detail["invalid_fields"]
+                elif isinstance(exc.detail.get("fields"), dict):
+                    err_payload["invalid_fields"] = exc.detail["fields"]
+                if "issues" in exc.detail:
+                    err_payload["issues"] = exc.detail["issues"]
             ev_queue.put(err_payload)
         except BuildFailure as exc:
             detail: Dict[str, Any] = {"error": exc.message}
@@ -2474,21 +2841,27 @@ def _execute_discover_and_merge(
             )
     except HTTPException as exc:
         if isinstance(exc.detail, dict):
+            issues = exc.detail.get("issues")
             err_summary = (
                 exc.detail.get("detail")
+                or ("; ".join(str(x) for x in issues) if isinstance(issues, list) and issues else None)
                 or exc.detail.get("error")
                 or "Stage 2 merge validation failed"
             )
             missing_list = exc.detail.get("missing_fields")
+            invalid_dict = exc.detail.get("invalid_fields")
             issue_list = exc.detail.get("issues")
         else:
             err_summary = str(exc.detail)
             missing_list = None
+            invalid_dict = None
             issue_list = None
         err_logs = list(synth["logs"]) + forge_logs
-        if isinstance(missing_list, list) and missing_list:
+        if isinstance(invalid_dict, dict) and invalid_dict:
+            err_logs.extend(str(msg) for msg in invalid_dict.values())
+        elif isinstance(missing_list, list) and missing_list:
             err_logs.append(f"Missing required config fields: {', '.join(map(str, missing_list))}")
-        elif isinstance(issue_list, list):
+        if isinstance(issue_list, list) and not (isinstance(invalid_dict, dict) and invalid_dict):
             err_logs.extend(str(item) for item in issue_list)
         emit({
             "type": "stage",
@@ -2520,8 +2893,22 @@ def _execute_discover_and_merge(
         "log": [f"pio run ({board['board_id']})"],
     })
 
+    streamed_uart_count = 0
+
     def on_compile_progress(event: str, data: Dict[str, Any]) -> None:
-        if event == "compiled":
+        nonlocal streamed_uart_count
+        if event == "job_started":
+            emit({"type": "job", "job_id": data.get("job_id")})
+        elif event == "pio_line":
+            ln = str(data.get("line") or "")
+            if ln:
+                emit({"type": "pio_stdout", "stage": 3, "line": ln, "job_id": data.get("job_id")})
+        elif event == "uart":
+            ln = str(data.get("line") or "")
+            if ln:
+                streamed_uart_count += 1
+                emit({"type": "uart", "line": ln, "job_id": data.get("job_id")})
+        elif event == "compiled":
             sz = data.get("size_bytes")
             s3_done = _stage(
                 "compile",
@@ -2531,13 +2918,20 @@ def _execute_discover_and_merge(
                 [f"pio run ({board['board_id']})", f"firmware.bin size: {sz:,} bytes"],
             )
             emit({"type": "stage", "stage": 3, **s3_done})
+            chip = board["chip_family"]
+            matched_mb = min(16, max(4, int(board.get("flash_size_mb") or 4)))
+            boot_summary = (
+                f"Booting {matched_mb} MB image in QEMU ({chip})..."
+                if chip in sim_verify.QEMU_MACHINES
+                else f"Verifying image & partitions ({chip}; QEMU skipped)..."
+            )
             emit({
                 "type": "stage",
                 "stage": 4,
                 "id": "boot",
                 "status": "running",
-                "summary": f"Booting 4 MB image in QEMU ({board['chip_family']})...",
-                "log": ["Running pio check, esptool image-info, and 4s QEMU boot..."],
+                "summary": boot_summary,
+                "log": ["Running pio check, esptool image-info, and QEMU boot verification..."],
             })
 
     repair_logs: List[str] = []
@@ -2586,9 +2980,10 @@ def _execute_discover_and_merge(
         s3["log"] = list(s3.get("log") or []) + repair_logs
     s4 = _boot_stage(simulation)
     emit({"type": "stage", "stage": 4, **s4})
-    for ln in (simulation.get("uart") or "").splitlines()[-40:]:
-        if ln.strip():
-            emit({"type": "uart", "line": ln.rstrip()})
+    if streamed_uart_count == 0:
+        for ln in (simulation.get("uart") or "").splitlines()[-40:]:
+            if ln.strip():
+                emit({"type": "uart", "line": ln.rstrip()})
 
     # --- Step 5: Artifact Release --------------------------------------- #
     s5 = _flash_stage(job_id, simulation)
@@ -2722,13 +3117,15 @@ def _finalize_pipeline_payload(
     summary: str,
     stages: List[Dict[str, Any]],
     emit: Callable[[Dict[str, Any]], None],
+    emit_uart: bool = True,
 ) -> Dict[str, Any]:
     """Assemble Stages 3-5, redact secrets in previews, and attach artifacts."""
     s3, s4, s5 = stages[2], stages[3], stages[4]
     emit({"type": "stage", "stage": 4, **s4})
-    for ln in (simulation.get("uart") or "").splitlines()[-40:]:
-        if ln.strip():
-            emit({"type": "uart", "line": ln.rstrip()})
+    if emit_uart:
+        for ln in (simulation.get("uart") or "").splitlines()[-40:]:
+            if ln.strip():
+                emit({"type": "uart", "line": ln.rstrip()})
     emit({"type": "stage", "stage": 5, **s5})
 
     resp = build_response(resolved, job_id, simulation, validation_log=merge_logs)
@@ -3071,21 +3468,27 @@ def _execute_merge_selected_functions(
             )
     except HTTPException as exc:
         if isinstance(exc.detail, dict):
+            issues = exc.detail.get("issues")
             err_summary = (
                 exc.detail.get("detail")
+                or ("; ".join(str(x) for x in issues) if isinstance(issues, list) and issues else None)
                 or exc.detail.get("error")
                 or "Stage 2 merge validation failed"
             )
             missing_list = exc.detail.get("missing_fields")
+            invalid_dict = exc.detail.get("invalid_fields")
             issue_list = exc.detail.get("issues")
         else:
             err_summary = str(exc.detail)
             missing_list = None
+            invalid_dict = None
             issue_list = None
         err_logs = synth_logs + forge_logs
-        if isinstance(missing_list, list) and missing_list:
+        if isinstance(invalid_dict, dict) and invalid_dict:
+            err_logs.extend(str(msg) for msg in invalid_dict.values())
+        elif isinstance(missing_list, list) and missing_list:
             err_logs.append(f"Missing required config fields: {', '.join(map(str, missing_list))}")
-        elif isinstance(issue_list, list):
+        if isinstance(issue_list, list) and not (isinstance(invalid_dict, dict) and invalid_dict):
             err_logs.extend(str(x) for x in issue_list)
         emit({
             "type": "stage",
@@ -3118,8 +3521,22 @@ def _execute_merge_selected_functions(
         "log": [f"pio run ({board['board_id']})"],
     })
 
+    streamed_uart_count = 0
+
     def on_compile_progress(event: str, data: Dict[str, Any]) -> None:
-        if event == "compiled":
+        nonlocal streamed_uart_count
+        if event == "job_started":
+            emit({"type": "job", "job_id": data.get("job_id")})
+        elif event == "pio_line":
+            ln = str(data.get("line") or "")
+            if ln:
+                emit({"type": "pio_stdout", "stage": 3, "line": ln, "job_id": data.get("job_id")})
+        elif event == "uart":
+            ln = str(data.get("line") or "")
+            if ln:
+                streamed_uart_count += 1
+                emit({"type": "uart", "line": ln, "job_id": data.get("job_id")})
+        elif event == "compiled":
             sz = data.get("size_bytes")
             s3_done = _stage(
                 "compile",
@@ -3129,13 +3546,20 @@ def _execute_merge_selected_functions(
                 [f"pio run ({board['board_id']})", f"firmware.bin size: {sz:,} bytes"],
             )
             emit({"type": "stage", "stage": 3, **s3_done})
+            chip = board["chip_family"]
+            matched_mb = min(16, max(4, int(board.get("flash_size_mb") or 4)))
+            boot_summary = (
+                f"Booting {matched_mb} MB image in QEMU ({chip})..."
+                if chip in sim_verify.QEMU_MACHINES
+                else f"Verifying image & partitions ({chip}; QEMU skipped)..."
+            )
             emit({
                 "type": "stage",
                 "stage": 4,
                 "id": "boot",
                 "status": "running",
-                "summary": f"Booting 4 MB image in QEMU ({board['chip_family']})...",
-                "log": ["Running pio check, esptool image-info, and 4s QEMU boot..."],
+                "summary": boot_summary,
+                "log": ["Running pio check, esptool image-info, and QEMU boot verification..."],
             })
 
     repair_logs: List[str] = []
@@ -3180,6 +3604,7 @@ def _execute_merge_selected_functions(
         summary=summary_text,
         stages=[s1, s2, s3, s4, s5],
         emit=emit,
+        emit_uart=(streamed_uart_count == 0),
     )
     resp["merged_sources"] = merged_sources_meta
     return resp
