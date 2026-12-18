@@ -55,6 +55,11 @@ export interface Board {
   notes?: string;
 }
 
+export interface ConfigFieldMeta {
+  required?: boolean;
+  default?: string | number | boolean | null;
+}
+
 export interface Feature {
   id: string;
   name: string;
@@ -65,7 +70,11 @@ export interface Feature {
   lib_deps?: string[];
   config_fields?: string[];
   optional_config_fields?: string[];
+  config_field_meta?: Record<string, ConfigFieldMeta>;
+  config_defaults?: Record<string, string | number | boolean>;
   pin_type?: PinType | null;
+  allowed_vendors?: string[];
+  allowed_chips?: string[];
   partition_requirement?: string;
   description?: string;
   notes?: string;
