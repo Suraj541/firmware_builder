@@ -1,7 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { detectPinConflicts } from "@/lib/conflicts";
+import {
+  estimateFlashBytes,
+  featureEstimatedDeltaBytes,
+  getFlashUsageStatus,
+  partitionCapacityBytes,
+  resolveEffectivePartition,
+} from "@/lib/payload";
 import {
   ALL_PIN_KEYS,
   canSharePin,
@@ -10,10 +17,10 @@ import {
   featureForPinKey,
   isPinConfigKey,
   pinBlockReason,
+  pinKeyLabel,
   pinOptions,
   requiredBy,
 } from "@/lib/pins";
-import { resolvePartition } from "@/lib/pipeline";
 import type {
   BackendStage,
   DiscoverMergeResult,
@@ -57,68 +64,62 @@ const STUDIO_CATEGORIES = [
   "System",
 ] as const;
 
-const FEATURE_EST_BYTES: Record<string, number> = {
-  wifi: 68000,
-  mqtt: 45000,
-  dht22: 18000,
-  bme280: 24000,
-  mpu6050: 22000,
-  ultrasonic: 14000,
-  relay: 12000,
-  servo: 19000,
-  neopixel: 16000,
-  oled: 52000,
-  tft: 64000,
-  ota: 42000,
-  deep_sleep: 10000,
-  sd_logger: 36000,
-  m5_unified: 98000,
-  net_scanner: 74000,
-  ir_remote: 56000,
-  espnow_mesh: 34000,
-  lora_radio: 48000,
-  web_portal: 84000,
-  usb_hid: 18000,
-};
-
 interface OptionalFieldMeta {
-  featureId: string;
   key: string;
   label: string;
   placeholder: string;
 }
 
-const OPTIONAL_HIGHLIGHTS: OptionalFieldMeta[] = [
-  {
-    featureId: "lora_radio",
-    key: "lora_chip",
-    label: "LoRa Radio IC",
-    placeholder: "sx1262 or sx1276",
-  },
-  {
-    featureId: "lora_radio",
-    key: "lora_band",
-    label: "LoRa Band (MHz)",
-    placeholder: "915",
-  },
-  {
-    featureId: "captive_portal",
-    key: "portal_ssid",
-    label: "Captive Portal SSID",
-    placeholder: "ESP-Studio-Portal",
-  },
-  {
-    featureId: "websocket",
-    key: "ws_port",
-    label: "WebSocket Port",
-    placeholder: "80",
-  },
-  {
-    featureId: "web_portal",
-    key: "web_portal_ap_ssid",
-    label: "Portal AP SSID",
-    placeholder: "ESP-Studio-Portal",
-  },
+const OPTIONAL_FIELD_META: Record<string, OptionalFieldMeta> = {
+  lora_chip: { key: "lora_chip", label: "LoRa Radio IC", placeholder: "sx1262 or sx1276" },
+  lora_band: { key: "lora_band", label: "LoRa Band (MHz)", placeholder: "915" },
+  lora_interval_ms: { key: "lora_interval_ms", label: "LoRa TX Interval (ms)", placeholder: "15000" },
+  portal_ssid: { key: "portal_ssid", label: "Captive Portal SSID", placeholder: "ESP-Studio-Portal" },
+  portal_password: { key: "portal_password", label: "Captive Portal Password", placeholder: "Optional (open AP)" },
+  ws_port: { key: "ws_port", label: "WebSocket Port", placeholder: "80" },
+  ws_path: { key: "ws_path", label: "WebSocket Path", placeholder: "/ws" },
+  web_portal_ap_ssid: { key: "web_portal_ap_ssid", label: "Portal AP SSID", placeholder: "ESP-Studio-Portal" },
+  web_portal_port: { key: "web_portal_port", label: "Portal HTTP Port", placeholder: "80" },
+  web_portal_ap_pass: { key: "web_portal_ap_pass", label: "Portal AP Password", placeholder: "Optional (open AP)" },
+  mqtt_topic: { key: "mqtt_topic", label: "MQTT Topic", placeholder: "esp/studio/telemetry" },
+  mqtt_port: { key: "mqtt_port", label: "MQTT Port", placeholder: "1883" },
+  mqtt_client_id: { key: "mqtt_client_id", label: "MQTT Client ID", placeholder: "esp-generic-device" },
+  ota_hostname: { key: "ota_hostname", label: "OTA Hostname", placeholder: "esp-firmware-studio" },
+  ota_port: { key: "ota_port", label: "OTA Port", placeholder: "3232" },
+  ble_name: { key: "ble_name", label: "BLE Beacon Name", placeholder: "esp-beacon" },
+  ble_manufacturer_id: { key: "ble_manufacturer_id", label: "BLE Manufacturer ID", placeholder: "0xFFFF" },
+  esp_now_channel: { key: "esp_now_channel", label: "ESP-NOW Channel", placeholder: "1" },
+  esp_now_peer_mac: { key: "esp_now_peer_mac", label: "ESP-NOW Peer MAC", placeholder: "Optional (aa:bb:cc:dd:ee:ff)" },
+  espnow_mesh_channel: { key: "espnow_mesh_channel", label: "Mesh Channel", placeholder: "1" },
+  espnow_mesh_peer_mac: { key: "espnow_mesh_peer_mac", label: "Mesh Peer MAC", placeholder: "Optional (broadcast)" },
+  espnow_mesh_interval_ms: { key: "espnow_mesh_interval_ms", label: "Mesh Interval (ms)", placeholder: "10000" },
+  webhook_interval_ms: { key: "webhook_interval_ms", label: "Webhook Interval (ms)", placeholder: "60000" },
+  oled_addr: { key: "oled_addr", label: "OLED I2C Address", placeholder: "0x3C" },
+  oled_refresh_ms: { key: "oled_refresh_ms", label: "OLED Refresh (ms)", placeholder: "1000" },
+  bme_addr: { key: "bme_addr", label: "BME280 I2C Address", placeholder: "0x77" },
+  mpu_addr: { key: "mpu_addr", label: "MPU6050 I2C Address", placeholder: "0x68" },
+  ultrasonic_max_cm: { key: "ultrasonic_max_cm", label: "Max Distance (cm)", placeholder: "400" },
+  servo_min_us: { key: "servo_min_us", label: "Servo Min Pulse (us)", placeholder: "500" },
+  servo_max_us: { key: "servo_max_us", label: "Servo Max Pulse (us)", placeholder: "2500" },
+  servo_default_deg: { key: "servo_default_deg", label: "Servo Default Angle", placeholder: "90" },
+  neopixel_count: { key: "neopixel_count", label: "NeoPixel LED Count", placeholder: "16" },
+  neopixel_brightness: { key: "neopixel_brightness", label: "NeoPixel Brightness", placeholder: "64" },
+  relay_active_low: { key: "relay_active_low", label: "Relay Active Low", placeholder: "false" },
+  relay_default_on: { key: "relay_default_on", label: "Relay Default On", placeholder: "false" },
+  deep_sleep_seconds: { key: "deep_sleep_seconds", label: "Sleep Duration (s)", placeholder: "60" },
+  sd_log_interval_ms: { key: "sd_log_interval_ms", label: "SD Log Interval (ms)", placeholder: "60000" },
+  m5_refresh_ms: { key: "m5_refresh_ms", label: "M5 Refresh (ms)", placeholder: "1000" },
+  net_scan_interval_ms: { key: "net_scan_interval_ms", label: "Scan Interval (ms)", placeholder: "15000" },
+  net_scan_ble_ms: { key: "net_scan_ble_ms", label: "BLE Scan Window (ms)", placeholder: "3000" },
+  usb_hid_mode: { key: "usb_hid_mode", label: "USB HID Mode", placeholder: "keyboard" },
+};
+
+const PRIORITY_OPTIONAL_ORDER = [
+  "lora_chip",
+  "lora_band",
+  "portal_ssid",
+  "ws_port",
+  "web_portal_ap_ssid",
 ];
 
 export interface ESPFirmwareStudioProps {
@@ -127,6 +128,7 @@ export interface ESPFirmwareStudioProps {
   enabledFeatures: readonly string[];
   requestedFunctions: readonly string[];
   resolvedPins: Readonly<Record<string, number>>;
+  autoPinKeys?: ReadonlySet<string>;
   config: Readonly<Record<string, string>>;
   customRulePrompt: string;
   activePresetId: string | null;
@@ -140,7 +142,7 @@ export interface ESPFirmwareStudioProps {
   onApplyPreset: (preset: PresetRecipe) => void;
   onToggleFeature: (featureId: string, next: boolean) => void;
   onChangeRequestedFunctions: (next: string[]) => void;
-  onChangePin: (key: string, pin: number) => void;
+  onChangePin: (key: string, pin: number | null) => void;
   onChangeConfig: (key: string, value: string) => void;
   onChangeCustomRulePrompt: (value: string) => void;
   onBuildAndSimulate: () => void;
@@ -156,6 +158,7 @@ export function ESPFirmwareStudio({
   enabledFeatures,
   requestedFunctions,
   resolvedPins,
+  autoPinKeys,
   config,
   customRulePrompt,
   activePresetId,
@@ -182,6 +185,7 @@ export function ESPFirmwareStudio({
   const [selectedCat, setSelectedCat] = useState<string>("All");
   const [fnInput, setFnInput] = useState("");
   const [terminalOpen, setTerminalOpen] = useState(true);
+  const uartPreRef = useRef<HTMLPreElement>(null);
 
   const conflicts = useMemo(
     () => (board ? detectPinConflicts(catalog, board, enabledFeatures, resolvedPins) : []),
@@ -215,9 +219,93 @@ export function ESPFirmwareStudio({
     [requiredConfigKeys, config],
   );
 
+  const activeOptionalFields = useMemo(() => {
+    const seen = new Set<string>();
+    const items: Array<{
+      key: string;
+      label: string;
+      placeholder: string;
+      defaultValue: string | null;
+      isBoolean: boolean;
+    }> = [];
+
+    for (const fid of enabledFeatures) {
+      const feat = featureById(catalog, fid);
+      if (!feat) continue;
+      const optList = feat.optional_config_fields ?? [];
+      for (const key of optList) {
+        if (ALL_PIN_KEYS.has(key) || isPinConfigKey(key)) continue;
+        if (key === "lora_freq_mhz" && optList.includes("lora_band")) continue;
+        if (seen.has(key)) continue;
+        seen.add(key);
+
+        const rawDef =
+          feat.config_field_meta?.[key]?.default ?? feat.config_defaults?.[key];
+        const isBoolean = typeof rawDef === "boolean";
+        const defaultValue =
+          rawDef !== undefined && rawDef !== null ? String(rawDef) : null;
+        const meta = OPTIONAL_FIELD_META[key];
+        items.push({
+          key,
+          label: meta?.label ?? key.replace(/_/g, " "),
+          placeholder:
+            meta?.placeholder ?? (defaultValue !== null ? defaultValue : "Optional"),
+          defaultValue,
+          isBoolean,
+        });
+      }
+    }
+
+    items.sort((a, b) => {
+      const ia = PRIORITY_OPTIONAL_ORDER.indexOf(a.key);
+      const ib = PRIORITY_OPTIONAL_ORDER.indexOf(b.key);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return 0;
+    });
+    return items;
+  }, [catalog, enabledFeatures]);
+
+  const estimatedBytes = useMemo(
+    () => estimateFlashBytes(board?.chip_family, enabledFeatures),
+    [board?.chip_family, enabledFeatures],
+  );
+
+  const estBytes = result?.size_bytes ?? estimatedBytes;
+
   const partition = useMemo(
-    () => resolvePartition(catalog, enabledFeatures),
-    [catalog, enabledFeatures],
+    () =>
+      resolveEffectivePartition(
+        catalog,
+        enabledFeatures,
+        estBytes,
+        board?.chip_family,
+        board?.flash_size_mb,
+      ),
+    [catalog, enabledFeatures, estBytes, board?.chip_family, board?.flash_size_mb],
+  );
+
+  const activePartitionFile = result?.partition ?? partition.file;
+  const activePartitionCap = useMemo(
+    () =>
+      partitionCapacityBytes(
+        activePartitionFile,
+        board?.chip_family,
+        board?.flash_size_mb,
+      ),
+    [activePartitionFile, board?.chip_family, board?.flash_size_mb],
+  );
+
+  const flashUsage = useMemo(
+    () =>
+      getFlashUsageStatus(
+        estBytes,
+        activePartitionCap,
+        activePartitionFile,
+        enabledFeatures.includes("ota"),
+      ),
+    [estBytes, activePartitionCap, activePartitionFile, enabledFeatures],
   );
 
   const enabledPinKeys = useMemo(
@@ -238,19 +326,6 @@ export function ESPFirmwareStudio({
     });
   }, [catalog.features, selectedCat, searchQuery]);
 
-  // Estimate firmware footprint dynamically cleanly inside board flash / app slot.
-  const estBytes = useMemo(() => {
-    const baseBytes = board?.chip_family === "ESP8266" ? 310000 : 620000;
-    const modSum = enabledFeatures.reduce(
-      (sum, id) => sum + (FEATURE_EST_BYTES[id] ?? 24000),
-      0,
-    );
-    return result?.size_bytes ?? baseBytes + modSum;
-  }, [board?.chip_family, enabledFeatures, result?.size_bytes]);
-
-  const flashCapBytes = (board?.flash_size_mb ?? 4) * 1024 * 1024;
-  const estPct = Math.min(100, Math.max(4, (estBytes / flashCapBytes) * 100));
-
   const nothingRequested =
     enabledFeatures.length === 0 && requestedFunctions.length === 0;
   const blockedReason = !board
@@ -262,6 +337,38 @@ export function ESPFirmwareStudio({
         : missingRequiredKeys.length > 0
           ? `Complete required config: ${missingRequiredKeys.join(", ")}`
           : null;
+
+  const { pipelinePct, activeStageLabel } = useMemo(() => {
+    const total = Math.max(1, stages.length);
+    let score = 0;
+    let currentLabel = "Running 5-stage build pipeline...";
+    for (const st of stages) {
+      if (st.status === "success" || st.status === "skipped" || st.status === "warning") {
+        score += 1;
+      } else if (st.status === "running") {
+        score += 0.5;
+        currentLabel = st.summary || st.name;
+      } else if (st.status === "error") {
+        currentLabel = st.summary || st.name;
+      }
+    }
+    const pct = building
+      ? Math.min(96, Math.max(8, Math.round((score / total) * 100)))
+      : Math.round((score / total) * 100);
+    return { pipelinePct: pct, activeStageLabel: currentLabel };
+  }, [stages, building]);
+
+  const visibleUart =
+    uartLines.length > 0
+      ? uartLines.join("\n")
+      : result?.uart_log ||
+        "[studio] Ready. Select functions or a preset recipe, then run AI Discover, Merge & QEMU Verify.";
+
+  useEffect(() => {
+    const el = uartPreRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [visibleUart, terminalOpen]);
 
   // Build interactive left/right board pin header strips (up to 14 GPIOs per side).
   const { leftPins, rightPins, assignedPinMap, conflictPins } = useMemo(() => {
@@ -298,6 +405,7 @@ export function ESPFirmwareStudio({
   }, [board, catalog, resolvedPins, conflicts]);
 
   function addCustomFunctionsFromInput() {
+    if (building) return;
     const parsed = fnInput
       .split(",")
       .map((s) => s.trim())
@@ -309,22 +417,13 @@ export function ESPFirmwareStudio({
   }
 
   function toggleQuickFunction(fnLabel: string) {
+    if (building) return;
     if (requestedFunctions.includes(fnLabel)) {
       onChangeRequestedFunctions(requestedFunctions.filter((x) => x !== fnLabel));
     } else {
       onChangeRequestedFunctions([...requestedFunctions, fnLabel]);
     }
   }
-
-  const visibleUart =
-    uartLines.length > 0
-      ? uartLines.join("\n")
-      : result?.uart_log ||
-        "[studio] Ready. Select functions or a preset recipe, then run AI Discover, Merge & QEMU Verify.";
-
-  const activeOptionalFields = OPTIONAL_HIGHLIGHTS.filter((item) =>
-    enabledFeatures.includes(item.featureId),
-  );
 
   return (
     <div className="flex-1 max-w-7xl w-full mx-auto p-gutter-lg flex flex-col gap-gutter-lg">
@@ -358,12 +457,18 @@ export function ESPFirmwareStudio({
                 <button
                   key={preset.id}
                   type="button"
+                  disabled={building}
+                  title={
+                    building
+                      ? "Cancel active build before switching presets"
+                      : preset.description
+                  }
                   onClick={() => onApplyPreset(preset)}
                   className={`text-left rounded-md p-gutter-sm border transition-colors duration-state-change flex flex-col justify-between gap-1 ${
                     active
                       ? "bg-dark-surface-container-highest border-dark-primary"
                       : "bg-dark-surface-container-lowest border-dark-outline-variant hover:border-dark-primary"
-                  }`}
+                  } disabled:opacity-50 disabled:cursor-not-allowed`}
                 >
                   <div className="flex items-start justify-between gap-1.5">
                     <span className="font-label text-label-sm text-dark-on-surface leading-snug">
@@ -410,6 +515,7 @@ export function ESPFirmwareStudio({
               <input
                 type="text"
                 value={fnInput}
+                disabled={building}
                 onChange={(e) => setFnInput(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
@@ -418,12 +524,13 @@ export function ESPFirmwareStudio({
                   }
                 }}
                 placeholder="e.g. mQuickJS from Bruce, CC1101 analyzer, IR remote..."
-                className="flex-1 rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-gutter-sm py-1.5 font-body text-body-sm text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none"
+                className="flex-1 rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-gutter-sm py-1.5 font-body text-body-sm text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
               />
               <button
                 type="button"
+                disabled={building}
                 onClick={addCustomFunctionsFromInput}
-                className="px-gutter-md py-1.5 rounded bg-dark-surface-container-high border border-dark-outline-variant hover:border-dark-primary text-dark-primary font-label text-label-sm shrink-0"
+                className="px-gutter-md py-1.5 rounded bg-dark-surface-container-high border border-dark-outline-variant hover:border-dark-primary text-dark-primary font-label text-label-sm shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 + Add
               </button>
@@ -440,9 +547,10 @@ export function ESPFirmwareStudio({
                     <span>{fn}</span>
                     <button
                       type="button"
+                      disabled={building}
                       aria-label={`Remove ${fn}`}
                       onClick={() => toggleQuickFunction(fn)}
-                      className="hover:opacity-75 flex items-center"
+                      className="hover:opacity-75 flex items-center disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       <span
                         className="material-symbols-outlined"
@@ -469,12 +577,13 @@ export function ESPFirmwareStudio({
                     <button
                       key={fn}
                       type="button"
+                      disabled={building}
                       onClick={() => toggleQuickFunction(fn)}
                       className={`px-gutter-sm py-0.5 rounded font-mono text-[11px] border transition-colors duration-state-change ${
                         selected
                           ? "bg-dark-primary-container border-dark-primary text-dark-on-primary-container"
                           : "bg-dark-surface-container-lowest border-dark-outline/60 text-dark-primary hover:border-dark-primary"
-                      }`}
+                      } disabled:opacity-50 disabled:cursor-not-allowed`}
                     >
                       {selected ? "✓ " : "+ "}
                       {fn}
@@ -492,12 +601,13 @@ export function ESPFirmwareStudio({
                   <button
                     key={fn}
                     type="button"
+                    disabled={building}
                     onClick={() => toggleQuickFunction(fn)}
                     className={`px-gutter-sm py-0.5 rounded font-mono text-[11px] border transition-colors duration-state-change ${
                       selected
                         ? "bg-dark-secondary-container border-dark-primary text-dark-primary"
                         : "bg-dark-surface-container-lowest border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-on-surface"
-                    }`}
+                    } disabled:opacity-50 disabled:cursor-not-allowed`}
                   >
                     {selected ? "✓ " : "+ "}
                     {fn}
@@ -617,11 +727,20 @@ export function ESPFirmwareStudio({
               const dependents = requiredBy(catalog, enabledFeatures, feat.id);
               const locked = dependents.length > 0;
               const compatReason = featureCompatibilityError(board, feat);
-              const switchDisabled = Boolean(compatReason) || (locked && isEnabled);
+              const switchDisabled =
+                building || Boolean(compatReason) || (locked && isEnabled);
+              const deltaKb = Math.round(
+                featureEstimatedDeltaBytes(feat.id, enabledFeatures, board?.chip_family) /
+                  1000,
+              );
               return (
                 <div
                   key={feat.id}
-                  title={compatReason ?? undefined}
+                  title={
+                    building
+                      ? "Cancel active build before modifying modules"
+                      : compatReason ?? undefined
+                  }
                   className={`rounded-md border p-gutter-sm transition-colors duration-state-change flex items-start justify-between gap-gutter-sm ${
                     compatReason
                       ? "bg-dark-surface-container-lowest border-blocked/40 opacity-70"
@@ -636,7 +755,7 @@ export function ESPFirmwareStudio({
                         {feat.name}
                       </span>
                       <span className="px-1.5 py-0.5 rounded bg-dark-surface-container-lowest font-mono text-[10px] text-dark-primary">
-                        +{Math.round((FEATURE_EST_BYTES[feat.id] ?? 24000) / 1000)} KB
+                        +{deltaKb} KB
                       </span>
                       {compatReason ? (
                         <span className="px-1.5 py-0.5 rounded bg-blocked-container text-on-blocked-container font-mono text-[10px]">
@@ -750,7 +869,7 @@ export function ESPFirmwareStudio({
                   ))}
                 </div>
 
-                <div className="col-span-4 flex flex-col items-center justify-between gap-gutter-md py-gutter-md px-gutter-sm rounded-md bg-dark-surface-container-high border border-dark-outline-variant min-h-[210px]">
+                <div className="col-span-4 min-w-0 overflow-hidden flex flex-col items-center justify-between gap-gutter-md py-gutter-md px-gutter-sm rounded-md bg-dark-surface-container-high border border-dark-outline-variant min-h-[210px]">
                   <div className="w-full flex flex-col items-center gap-1 border-b border-dark-outline-variant pb-gutter-sm">
                     <span
                       className="material-symbols-outlined text-dark-primary"
@@ -759,20 +878,29 @@ export function ESPFirmwareStudio({
                     >
                       wifi
                     </span>
-                    <span className="font-mono text-[11px] text-dark-on-surface-variant">
+                    <span className="font-mono text-[10px] xl:text-[11px] text-dark-on-surface-variant whitespace-nowrap">
                       {board.flash_size_mb ?? 4} MB FLASH
                     </span>
                   </div>
-                  <div className="flex flex-col items-center text-center gap-1">
-                    <span className="font-mono text-mono-md text-dark-on-surface">
+                  <div
+                    className="w-full min-w-0 flex flex-col items-center text-center gap-1 px-0.5"
+                    title={`${board.name} (${board.board_id})`}
+                  >
+                    <span className="w-full max-w-full truncate font-mono text-[11px] xl:text-mono-md text-dark-on-surface">
                       {board.chip_family}
                     </span>
-                    <span className="font-mono text-[10px] text-dark-on-surface-variant break-all">
+                    <span
+                      className={`w-full max-w-full truncate font-mono text-dark-on-surface-variant leading-tight ${
+                        board.board_id.length > 16
+                          ? "text-[9px] xl:text-[10px]"
+                          : "text-[10px] xl:text-[11px]"
+                      }`}
+                    >
                       {board.board_id}
                     </span>
                   </div>
                   <div className="px-2 h-5 rounded-sm bg-dark-surface-container-lowest border border-dark-outline-variant flex items-center justify-center">
-                    <span className="font-mono text-[10px] text-dark-on-surface-variant">
+                    <span className="font-mono text-[10px] text-dark-on-surface-variant whitespace-nowrap">
                       {board.cdc_on_boot ? "USB-CDC" : "UART0"}
                     </span>
                   </div>
@@ -816,9 +944,12 @@ export function ESPFirmwareStudio({
                     NeoPixel: GPIO{board.built_in_pins.neopixel}
                   </span>
                 ) : null}
-                {board.built_in_pins.tft?.cs !== undefined ? (
+                {typeof board.built_in_pins.tft?.cs === "number" ? (
                   <span className="px-1.5 py-0.5 rounded bg-dark-surface-container-lowest border border-dark-outline-variant">
-                    TFT CS:{board.built_in_pins.tft.cs} DC:{board.built_in_pins.tft.dc}
+                    TFT CS:{board.built_in_pins.tft.cs}
+                    {typeof board.built_in_pins.tft.dc === "number"
+                      ? ` DC:${board.built_in_pins.tft.dc}`
+                      : ""}
                   </span>
                 ) : null}
                 {board.built_in_pins.buttons ? (
@@ -901,8 +1032,15 @@ export function ESPFirmwareStudio({
                         pin_type: key.endsWith("_sda") || key.endsWith("_scl") ? "i2c" : "digital_out",
                       };
                       const currentPin = resolvedPins[key];
-                      const hasConflict = conflicts.some((c) => c.keys.includes(key));
-                      const isInputOnly = board.input_only_gpio.includes(currentPin);
+                      const isAuto = Boolean(autoPinKeys?.has(key));
+                      const supportsAuto =
+                        key === "ir_tx_pin" ||
+                        isAuto ||
+                        Boolean(feat.optional_config_fields?.includes(key));
+                      const hasConflict =
+                        !isAuto && conflicts.some((c) => c.keys.includes(key));
+                      const isInputOnly =
+                        !isAuto && board.input_only_gpio.includes(currentPin);
                       const usedElsewhere = new Map<number, string>();
                       for (const [otherKey, otherPin] of Object.entries(resolvedPins)) {
                         if (otherKey !== key && !canSharePin(key, otherKey)) {
@@ -913,23 +1051,47 @@ export function ESPFirmwareStudio({
                         }
                       }
                       const options = pinOptions(board, feat, usedElsewhere, key);
+                      const displayLabel = pinKeyLabel(key);
 
                       return (
                         <tr key={key}>
-                          <td className="px-gutter-sm py-1.5 font-mono text-mono-sm text-dark-on-surface">
-                            {key}
+                          <td className="px-gutter-sm py-1.5">
+                            <div className="flex flex-col">
+                              <span className="font-label text-label-sm text-dark-on-surface">
+                                {displayLabel}
+                              </span>
+                              {displayLabel.toLowerCase() !== key ? (
+                                <span className="font-mono text-[10px] text-dark-on-surface-variant">
+                                  {key}
+                                </span>
+                              ) : null}
+                            </div>
                           </td>
                           <td className="px-gutter-sm py-1.5">
                             <select
-                              value={currentPin}
-                              onChange={(e) => onChangePin(key, Number(e.target.value))}
-                              className="rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-2 py-1 font-mono text-mono-sm text-dark-on-surface focus:border-dark-primary focus:outline-none"
+                              aria-label={displayLabel}
+                              disabled={building}
+                              value={isAuto ? "auto" : String(currentPin)}
+                              onChange={(e) =>
+                                onChangePin(
+                                  key,
+                                  e.target.value === "auto"
+                                    ? null
+                                    : Number(e.target.value),
+                                )
+                              }
+                              className="rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-2 py-1 font-mono text-mono-sm text-dark-on-surface focus:border-dark-primary focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
                             >
+                              {supportsAuto ? (
+                                <option value="auto">Auto</option>
+                              ) : null}
                               {options.map((opt) => (
                                 <option
                                   key={opt.pin}
                                   value={opt.pin}
-                                  disabled={opt.disabled && opt.pin !== currentPin}
+                                  disabled={
+                                    opt.disabled && (isAuto || opt.pin !== currentPin)
+                                  }
                                 >
                                   GPIO{opt.pin}
                                   {opt.reason ? ` (${opt.reason})` : ""}
@@ -941,6 +1103,18 @@ export function ESPFirmwareStudio({
                             {hasConflict ? (
                               <span className="px-1.5 py-0.5 rounded bg-blocked-container text-on-blocked-container font-mono text-[11px]">
                                 Conflict
+                              </span>
+                            ) : isAuto ? (
+                              <span
+                                title={
+                                  key === "ir_tx_pin" &&
+                                  board.built_in_pins?.ir_tx !== undefined
+                                    ? `Sent as null (auto-resolves to onboard GPIO${board.built_in_pins.ir_tx})`
+                                    : "Sent as null for safe backend auto-assignment"
+                                }
+                                className="px-1.5 py-0.5 rounded bg-dark-primary-container/70 text-dark-on-primary-container font-mono text-[11px]"
+                              >
+                                Auto
                               </span>
                             ) : isInputOnly ? (
                               <span className="px-1.5 py-0.5 rounded bg-caution-container text-on-caution-container font-mono text-[11px]">
@@ -964,26 +1138,53 @@ export function ESPFirmwareStudio({
           {/* Network & Module Parameters */}
           {requiredConfigKeys.length > 0 || activeOptionalFields.length > 0 ? (
             <div className="flex flex-col gap-gutter-sm pt-gutter-sm border-t border-dark-outline-variant">
-              <span className="font-label text-label-sm text-dark-on-surface-variant uppercase">
-                Module Configuration
-              </span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-label text-label-sm text-dark-on-surface-variant uppercase">
+                  Module Configuration
+                </span>
+                <span className="font-mono text-[10px] text-dark-on-surface-variant">
+                  * Required · Pre-filled = catalog default
+                </span>
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
                 {requiredConfigKeys.map((key) => {
                   const rule = CONFIG_FIELDS[key];
                   const val = config[key] ?? "";
                   const err = val ? validateValue(key, val) : null;
+                  const isEmpty = val.trim() === "";
                   return (
                     <label key={key} className="flex flex-col gap-gutter-xs">
-                      <span className="font-label text-label-sm text-dark-on-surface-variant">
-                        {rule?.label ?? key} *
-                      </span>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-label text-label-sm text-dark-on-surface">
+                          {rule?.label ?? key}{" "}
+                          <span className="text-caution">*</span>
+                        </span>
+                        <span
+                          className={`px-1 py-0.2 rounded font-mono text-[9px] uppercase ${
+                            err
+                              ? "bg-blocked-container text-on-blocked-container"
+                              : isEmpty
+                                ? "bg-caution-container/80 text-on-caution-container"
+                                : "bg-safe-container/70 text-on-safe-container"
+                          }`}
+                        >
+                          {err ? "Invalid" : isEmpty ? "Required" : "Set"}
+                        </span>
+                      </div>
                       <input
                         type={rule?.kind ?? "text"}
                         value={val}
+                        disabled={building}
                         placeholder={rule?.placeholder ?? ""}
                         autoComplete={rule?.autoComplete}
                         onChange={(e) => onChangeConfig(key, e.target.value)}
-                        className="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-gutter-sm py-1.5 font-mono text-mono-sm text-dark-on-surface focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none"
+                        className={`w-full rounded bg-dark-surface-container-lowest border px-gutter-sm py-1.5 font-mono text-mono-sm text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed ${
+                          err
+                            ? "border-blocked"
+                            : isEmpty
+                              ? "border-caution/70"
+                              : "border-dark-outline-variant"
+                        }`}
                       />
                       {err ? (
                         <span className="font-body text-[11px] text-blocked">
@@ -994,20 +1195,58 @@ export function ESPFirmwareStudio({
                   );
                 })}
 
-                {activeOptionalFields.map((opt) => (
-                  <label key={opt.key} className="flex flex-col gap-gutter-xs">
-                    <span className="font-label text-label-sm text-dark-on-surface-variant">
-                      {opt.label}
-                    </span>
-                    <input
-                      type="text"
-                      value={config[opt.key] ?? ""}
-                      placeholder={opt.placeholder}
-                      onChange={(e) => onChangeConfig(opt.key, e.target.value)}
-                      className="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-gutter-sm py-1.5 font-mono text-mono-sm text-dark-on-surface focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none"
-                    />
-                  </label>
-                ))}
+                {activeOptionalFields.map((opt) => {
+                  const currentVal =
+                    config[opt.key] !== undefined
+                      ? config[opt.key]
+                      : (opt.defaultValue ?? "");
+                  const isDefaultActive =
+                    config[opt.key] === undefined && opt.defaultValue !== null;
+                  return (
+                    <label key={opt.key} className="flex flex-col gap-gutter-xs">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-label text-label-sm text-dark-on-surface-variant truncate">
+                          {opt.label}
+                        </span>
+                        <span
+                          className={`px-1 py-0.2 rounded font-mono text-[9px] uppercase shrink-0 ${
+                            isDefaultActive
+                              ? "bg-dark-surface-container-high text-dark-primary border border-dark-outline-variant"
+                              : opt.defaultValue !== null
+                                ? "bg-dark-secondary-container text-dark-on-secondary-container"
+                                : "bg-dark-surface-container-lowest text-dark-on-surface-variant border border-dark-outline-variant/60"
+                          }`}
+                        >
+                          {isDefaultActive
+                            ? "Default"
+                            : opt.defaultValue !== null
+                              ? "Custom"
+                              : "Optional"}
+                        </span>
+                      </div>
+                      {opt.isBoolean ? (
+                        <select
+                          disabled={building}
+                          value={currentVal || "false"}
+                          onChange={(e) => onChangeConfig(opt.key, e.target.value)}
+                          className="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-gutter-sm py-1.5 font-mono text-mono-sm text-dark-on-surface focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          <option value="false">false</option>
+                          <option value="true">true</option>
+                        </select>
+                      ) : (
+                        <input
+                          type={opt.key.includes("pass") ? "password" : "text"}
+                          value={currentVal}
+                          disabled={building}
+                          placeholder={opt.placeholder}
+                          onChange={(e) => onChangeConfig(opt.key, e.target.value)}
+                          className="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-gutter-sm py-1.5 font-mono text-mono-sm text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
+                        />
+                      )}
+                    </label>
+                  );
+                })}
               </div>
             </div>
           ) : null}
@@ -1024,10 +1263,11 @@ export function ESPFirmwareStudio({
             </div>
             <textarea
               rows={3}
+              disabled={building}
               value={customRulePrompt}
               onChange={(e) => onChangeCustomRulePrompt(e.target.value)}
               placeholder="Describe custom behavior (e.g. Sample sensors every 15s, transmit NEC IR code on Button A, or log telemetry over MQTT)..."
-              className="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-gutter-sm py-gutter-sm font-body text-body-sm text-dark-on-surface focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none"
+              className="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-gutter-sm py-gutter-sm font-body text-body-sm text-dark-on-surface focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
             />
           </label>
         </section>
@@ -1045,8 +1285,9 @@ export function ESPFirmwareStudio({
                   Merged Firmware Recipe
                 </h2>
                 <p className="font-body text-body-sm text-dark-on-surface-variant">
-                  {board?.chip_family ?? "ESP32"} · {partition.file}
+                  {board?.chip_family ?? "ESP32"} · {activePartitionFile}
                   {partition.otaCapable ? " (OTA)" : ""}
+                  {partition.autoSelectedHugeApp ? " · Auto 3 MB" : ""}
                 </p>
               </div>
               <span className="font-mono text-mono-sm text-dark-primary tabular-nums">
@@ -1079,58 +1320,128 @@ export function ESPFirmwareStudio({
             </div>
 
             {/* Estimated Flash Usage */}
-            <div className="flex flex-col gap-1 pt-gutter-xs">
-              <div className="flex items-center justify-between">
+            <div className="flex flex-col gap-1.5 pt-gutter-xs">
+              <div className="flex items-center justify-between gap-2">
                 <span className="font-label text-label-sm text-dark-on-surface-variant">
                   {result?.size_bytes ? "Compiled App Size" : "Estimated Footprint"}
                 </span>
-                <span className="font-mono text-mono-sm text-dark-on-surface tabular-nums">
+                <span
+                  className={`font-mono text-mono-sm tabular-nums ${
+                    flashUsage.level === "critical"
+                      ? "text-blocked"
+                      : flashUsage.level === "warning"
+                        ? "text-caution"
+                        : "text-dark-on-surface"
+                  }`}
+                >
                   {Math.round(estBytes / 1024).toLocaleString()} KB /{" "}
-                  {Math.round(flashCapBytes / 1024).toLocaleString()} KB (
-                  {estPct.toFixed(1)}%)
+                  {Math.round(activePartitionCap / 1024).toLocaleString()} KB (
+                  {flashUsage.rawPct.toFixed(1)}%)
                 </span>
               </div>
               <div className="w-full h-2 rounded-full bg-dark-surface-container-lowest overflow-hidden border border-dark-outline-variant">
                 <div
-                  className="h-full rounded-full bg-dark-primary transition-all duration-state-change"
-                  style={{ width: `${estPct.toFixed(1)}%` }}
+                  className={`h-full rounded-full transition-all duration-state-change ${
+                    flashUsage.level === "critical"
+                      ? "bg-blocked"
+                      : flashUsage.level === "warning"
+                        ? "bg-caution"
+                        : "bg-dark-primary"
+                  }`}
+                  style={{ width: `${flashUsage.barPct.toFixed(1)}%` }}
                 />
               </div>
+              {flashUsage.warningMessage ? (
+                <div
+                  role="status"
+                  className={`rounded px-gutter-sm py-1 border font-mono text-[11px] flex items-start gap-1.5 ${
+                    flashUsage.level === "critical"
+                      ? "bg-blocked-container/40 border-blocked text-on-blocked-container"
+                      : "bg-caution-container/40 border-caution text-on-caution-container"
+                  }`}
+                >
+                  <span
+                    className={`material-symbols-outlined shrink-0 ${
+                      flashUsage.level === "critical" ? "text-blocked" : "text-caution"
+                    }`}
+                    style={{ fontSize: "15px" }}
+                    aria-hidden="true"
+                  >
+                    warning
+                  </span>
+                  <span>{flashUsage.warningMessage}</span>
+                </div>
+              ) : null}
             </div>
           </article>
 
           {/* Primary CTA: Merge, Simulate & Build .BIN + Dedicated Forge CTA */}
           <div className="flex flex-col gap-gutter-xs">
-            <div className="flex items-center gap-gutter-sm">
-              <button
-                type="button"
-                disabled={building || Boolean(blockedReason)}
-                onClick={onBuildAndSimulate}
-                className="flex-1 inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded-md bg-dark-primary text-dark-on-primary hover:bg-dark-secondary transition-colors duration-state-change ease-state-change disabled:opacity-50 disabled:cursor-not-allowed"
+            <button
+              type="button"
+              disabled={building || Boolean(blockedReason)}
+              onClick={onBuildAndSimulate}
+              className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded-md bg-dark-primary text-dark-on-primary hover:bg-dark-secondary transition-colors duration-state-change ease-state-change disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <span
+                className={`material-symbols-outlined ${building ? "animate-spin" : ""}`}
+                style={{ fontSize: "18px" }}
+                aria-hidden="true"
               >
-                <span
-                  className={`material-symbols-outlined ${building ? "animate-spin" : ""}`}
-                  style={{ fontSize: "18px" }}
-                  aria-hidden="true"
-                >
-                  {building ? "progress_activity" : "build_circle"}
-                </span>
-                <span className="font-label text-label-lg">
-                  {building
-                    ? "Forging, Healing & Compiling..."
-                    : "Merge, Simulate & Build .BIN"}
-                </span>
-              </button>
-              {building ? (
-                <button
-                  type="button"
-                  onClick={onCancelBuild}
-                  className="px-gutter-md py-gutter-sm rounded-md bg-dark-surface-container-high border border-dark-outline-variant text-blocked hover:border-blocked font-label text-label-sm"
-                >
-                  Stop
-                </button>
-              ) : null}
-            </div>
+                {building ? "progress_activity" : "build_circle"}
+              </span>
+              <span className="font-label text-label-lg">
+                {building
+                  ? "Forging, Healing & Compiling..."
+                  : "Merge, Simulate & Build .BIN"}
+              </span>
+            </button>
+
+            {building ? (
+              <div
+                role="region"
+                aria-label="Active build progress"
+                className="rounded-md bg-dark-surface-container-low border border-dark-primary/50 p-gutter-sm flex flex-col gap-gutter-xs"
+              >
+                <div className="flex items-center justify-between gap-gutter-sm">
+                  <span className="font-mono text-[11px] text-dark-primary truncate">
+                    {activeStageLabel}
+                  </span>
+                  <span className="font-mono text-[11px] text-dark-on-surface tabular-nums shrink-0">
+                    {pipelinePct}%
+                  </span>
+                </div>
+                <div className="flex items-center gap-gutter-sm">
+                  <div
+                    role="progressbar"
+                    aria-label="Build pipeline progress"
+                    aria-valuenow={pipelinePct}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    className="flex-1 h-2.5 rounded-full bg-dark-surface-container-lowest border border-dark-outline-variant overflow-hidden"
+                  >
+                    <div
+                      className="h-full rounded-full bg-dark-primary transition-all duration-surface-enter"
+                      style={{ width: `${pipelinePct}%` }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onCancelBuild}
+                    className="inline-flex items-center gap-1 px-gutter-md py-1 rounded-md bg-blocked-container border border-blocked text-on-blocked-container hover:bg-blocked/30 font-label text-label-sm shrink-0 transition-colors duration-state-change"
+                  >
+                    <span
+                      className="material-symbols-outlined"
+                      style={{ fontSize: "15px" }}
+                      aria-hidden="true"
+                    >
+                      cancel
+                    </span>
+                    <span>Cancel Build</span>
+                  </button>
+                </div>
+              </div>
+            ) : null}
 
             {requestedFunctions.length > 0 && !building ? (
               <button
@@ -1158,9 +1469,21 @@ export function ESPFirmwareStudio({
           {errorMessage ? (
             <div
               role="alert"
-              className="rounded-md bg-blocked-container/40 border border-blocked p-gutter-sm font-mono text-mono-sm text-on-blocked-container whitespace-pre-wrap max-h-36 overflow-y-auto"
+              className="rounded-md bg-blocked-container/45 border border-blocked p-gutter-sm flex flex-col gap-1"
             >
-              {errorMessage}
+              <div className="flex items-center gap-1.5 text-on-blocked-container font-label text-label-sm">
+                <span
+                  className="material-symbols-outlined text-blocked"
+                  style={{ fontSize: "16px" }}
+                  aria-hidden="true"
+                >
+                  error
+                </span>
+                <span>Stage 2 / Pipeline Error</span>
+              </div>
+              <div className="font-mono text-mono-sm text-on-blocked-container whitespace-pre-wrap break-words max-h-56 overflow-y-auto">
+                {errorMessage}
+              </div>
             </div>
           ) : null}
 
@@ -1179,30 +1502,64 @@ export function ESPFirmwareStudio({
               </button>
             </div>
             <ol className="flex flex-col gap-gutter-xs">
-              {stages.map((st, idx) => (
-                <li
-                  key={st.id}
-                  className="flex items-start justify-between gap-gutter-sm py-1"
-                >
-                  <div className="flex items-start gap-gutter-sm min-w-0">
-                    <StageStatusIcon status={st.status} />
-                    <div className="min-w-0 flex flex-col">
-                      <span className="font-body text-body-sm text-dark-on-surface truncate">
-                        {st.name || `${idx + 1}. ${st.id}`}
-                      </span>
-                      <span
-                        className={`font-mono text-[11px] ${
-                          st.status === "error"
-                            ? "text-blocked whitespace-pre-wrap break-words"
-                            : "text-dark-on-surface-variant truncate"
-                        }`}
-                      >
-                        {st.summary}
-                      </span>
+              {stages.map((st, idx) => {
+                const isStage4Skipped =
+                  st.id === "boot" &&
+                  (st.status === "skipped" ||
+                    (st.status === "warning" &&
+                      (result?.simulation?.status === "skipped" ||
+                        /skip|no machine|unsupported/i.test(st.summary))));
+                const unsupportedChip =
+                  isStage4Skipped &&
+                  ((result && !result.simulation?.machine) ||
+                    /no machine|unsupported/i.test(st.summary));
+                const stageSummary = unsupportedChip
+                  ? `Skipped — QEMU unsupported for this chip (${st.summary})`
+                  : isStage4Skipped && !/^skipped/i.test(st.summary)
+                    ? `Skipped — ${st.summary}`
+                    : st.summary;
+
+                return (
+                  <li
+                    key={st.id}
+                    className={`flex items-start justify-between gap-gutter-sm py-1 ${
+                      isStage4Skipped
+                        ? "px-gutter-xs rounded bg-caution-container/15 border border-caution/30"
+                        : ""
+                    }`}
+                  >
+                    <div className="flex items-start gap-gutter-sm min-w-0 flex-1">
+                      <StageStatusIcon
+                        status={isStage4Skipped ? "skipped" : st.status}
+                      />
+                      <div className="min-w-0 flex-1 flex flex-col gap-0.5">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="font-body text-body-sm text-dark-on-surface truncate">
+                            {st.name || `${idx + 1}. ${st.id}`}
+                          </span>
+                          {isStage4Skipped ? (
+                            <span className="px-1.5 py-0.2 rounded bg-caution-container/80 text-on-caution-container border border-caution/40 font-mono text-[10px] shrink-0">
+                              SKIPPED
+                            </span>
+                          ) : null}
+                        </div>
+                        <span
+                          title={stageSummary}
+                          className={`font-mono text-[11px] ${
+                            st.status === "error"
+                              ? "text-blocked whitespace-pre-wrap break-words"
+                              : isStage4Skipped
+                                ? "text-on-caution-container/90 whitespace-normal break-words"
+                                : "text-dark-on-surface-variant truncate"
+                          }`}
+                        >
+                          {stageSummary}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                </li>
-              ))}
+                  </li>
+                );
+              })}
             </ol>
           </div>
 
@@ -1225,6 +1582,12 @@ export function ESPFirmwareStudio({
                 <span className="font-mono text-mono-sm text-dark-on-surface">
                   QEMU Serial UART (115200 baud)
                 </span>
+                {building ? (
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-dark-primary-container text-dark-on-primary-container font-mono text-[10px]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-dark-primary animate-pulse" />
+                    LIVE
+                  </span>
+                ) : null}
               </div>
               <span
                 className="material-symbols-outlined text-dark-on-surface-variant"
@@ -1235,7 +1598,10 @@ export function ESPFirmwareStudio({
               </span>
             </button>
             {terminalOpen ? (
-              <pre className="p-gutter-md font-mono text-mono-sm text-dark-on-surface-variant overflow-x-auto max-h-44 overflow-y-auto leading-relaxed whitespace-pre-wrap">
+              <pre
+                ref={uartPreRef}
+                className="p-gutter-md font-mono text-mono-sm text-dark-on-surface-variant overflow-x-auto max-h-44 overflow-y-auto leading-relaxed whitespace-pre-wrap"
+              >
                 {visibleUart}
               </pre>
             ) : null}
@@ -1373,7 +1739,18 @@ export function StageStatusIcon({ status }: { status: BackendStage["status"] }) 
       </span>
     );
   }
-  if (status === "warning" || status === "skipped") {
+  if (status === "skipped") {
+    return (
+      <span
+        className="material-symbols-outlined text-caution shrink-0"
+        style={{ fontSize: "18px" }}
+        aria-hidden="true"
+      >
+        skip_next
+      </span>
+    );
+  }
+  if (status === "warning") {
     return (
       <span
         className="material-symbols-outlined text-caution shrink-0"
