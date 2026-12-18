@@ -123,7 +123,12 @@ def test_pin_conflict_and_input_only_rules():
 
 def test_partition_limits_and_cpp_syntax_checks():
     catalog = compiler.load_catalog()
-    all_features = [f["id"] for f in catalog["features"]]
+    esp32_board = catalog["boards"]["esp32dev"]
+    all_features = [
+        f["id"]
+        for f in catalog["features"]
+        if ai_validator.check_feature_compatibility(esp32_board, f) is None
+    ]
     shared_config = {
         "wifi_ssid": "LabNet",
         "wifi_pass": "supersecret",
@@ -767,5 +772,224 @@ def test_catalog_438_plus_boards_seeed_xiao_and_dynamic_reload(tmp_path, monkeyp
     assert resp.headers.get("cache-control") == "no-store"
     reloaded = json.loads(resp.body)
     assert "dynamic_test_board" in reloaded["boards"]
+
+
+def test_structured_missing_fields_error_and_stage2_banner_payload():
+    from fastapi.testclient import TestClient
+
+    client = TestClient(compiler.app)
+    res = client.post(
+        "/api/build",
+        json={
+            "board_id": "seeed_xiao_esp32s3",
+            "features": ["wifi", "mqtt"],
+            "config": {"wifi_ssid": "", "mqtt_broker": ""},
+        },
+    )
+    assert res.status_code == 400
+    body = res.json()
+    assert body["missing_fields"] == ["wifi_ssid", "wifi_pass", "mqtt_broker"]
+    assert body["detail"] == "Missing required config fields: wifi_ssid, wifi_pass, mqtt_broker"
+
+    # Streaming Stage 2 must also emit error event with exact missing_fields.
+    s_res = client.post(
+        "/api/ai-discover-and-merge?stream=1",
+        json={
+            "board_id": "seeed_xiao_esp32s3",
+            "requested_functions": [],
+            "features": ["wifi", "mqtt"],
+            "config": {"wifi_ssid": "   "},
+        },
+    )
+    assert s_res.status_code == 200
+    events = [json.loads(ln) for ln in s_res.text.splitlines() if ln.strip()]
+    err_ev = next((e for e in events if e.get("type") == "error"), None)
+    assert err_ev is not None
+    assert err_ev["missing_fields"] == ["wifi_ssid", "wifi_pass", "mqtt_broker"]
+    assert "wifi_ssid" in err_ev["detail"] and "mqtt_broker" in err_ev["detail"]
+
+
+def test_full_pin_collision_matrix_and_compatibility_guards():
+    catalog = compiler.load_catalog()
+    xiao = catalog["boards"]["seeed_xiao_esp32s3"]
+
+    # Shared I2C (OLED, BME280, MPU6050, PN532) on XIAO default I2C 5/6 passes cleanly
+    errs_ok, _ = compiler.check_pin_conflicts(
+        xiao,
+        ["oled", "bme280", "mpu6050"],
+        {
+            "oled_sda": 5,
+            "oled_scl": 6,
+            "bme_sda": 5,
+            "bme_scl": 6,
+            "mpu_sda": 5,
+            "mpu_scl": 6,
+            "pn532_sda": 5,
+            "pn532_scl": 6,
+            "tft_cs_pin": 1,
+            "sd_cs_pin": 2,
+            "lora_cs_pin": 4,
+            "cc1101_cs": 21,
+            "i2s_bclk": 7,
+            "i2s_lrc": 8,
+            "i2s_dout": 9,
+        },
+    )
+    assert errs_ok == []
+
+    # Duplicate SPI CS (tft_cs_pin vs lora_cs_pin on GPIO 44) & i2s_bclk vs cc1101_cs must fail
+    errs_bad, _ = compiler.check_pin_conflicts(
+        xiao,
+        ["tft", "lora_radio"],
+        {
+            "tft_cs_pin": 44,
+            "lora_cs_pin": 44,
+            "i2s_bclk": 7,
+            "cc1101_cs": 7,
+        },
+    )
+    assert any("SPI Chip-Select" in e and "44" in e for e in errs_bad)
+    assert any("GPIO7" in e and "cc1101_cs" in e and "i2s_bclk" in e for e in errs_bad)
+
+    # Vendor guard: m5_unified blocked on non-M5Stack board, allowed on M5Stack Cardputer
+    with pytest.raises(HTTPException) as m5_exc:
+        compiler.resolve_request(
+            compiler.BuildRequest(board_id="seeed_xiao_esp32s3", features=["m5_unified"], config={}),
+            catalog,
+        )
+    assert m5_exc.value.status_code == 400
+    assert "M5Stack" in str(m5_exc.value.detail)
+
+    assert compiler.resolve_request(
+        compiler.BuildRequest(board_id="m5stack-cardputer", features=["m5_unified"], config={}),
+        catalog,
+    )
+
+    # Chip guard: usb_hid allowed on native-USB ESP32-S3, rejected on classic ESP32
+    assert compiler.resolve_request(
+        compiler.BuildRequest(board_id="seeed_xiao_esp32s3", features=["usb_hid"], config={}),
+        catalog,
+    )
+    with pytest.raises(HTTPException) as hid_exc:
+        compiler.resolve_request(
+            compiler.BuildRequest(board_id="esp32dev", features=["usb_hid"], config={}),
+            catalog,
+        )
+    assert hid_exc.value.status_code == 400
+    assert "ESP32-S2" in str(hid_exc.value.detail)
+
+
+def test_xiao_esp32s3_multimodule_empty_placeholders_stage2_merge(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(compiler, "OUTPUT_DIR", tmp_path)
+
+    captured = {}
+
+    def fake_compile(resolved, catalog, *, custom_header_source=None, forged_modules=None, on_progress=None):
+        captured["resolved"] = resolved
+        job_id = "11223344556677889900aabbccddeeff"
+        (tmp_path / f"{job_id}.bin").write_bytes(b"APP")
+        (tmp_path / f"{job_id}.full.bin").write_bytes(b"\xff" * 4096)
+        (tmp_path / f"{job_id}.zip").write_bytes(b"PK\x03\x04zip")
+        (tmp_path / f"{job_id}.json").write_text("{}", encoding="utf-8")
+        if on_progress:
+            on_progress(
+                "compiled",
+                {"job_id": job_id, "size_bytes": 412345, "partition": resolved.partition["file"]},
+            )
+        sim = {
+            "ok": True,
+            "status": "skipped",
+            "summary": "ELF static verified (USB-CDC target)",
+            "machine": "esp32s3",
+            "size_bytes": 412345,
+            "uart": "",
+            "log": ["[passed] Image integrity verified"],
+            "checks": [],
+        }
+        return job_id, sim
+
+    monkeypatch.setattr(compiler, "compile_firmware", fake_compile)
+
+    # All 24 XIAO_ESP32S3-compatible modules fitting inside 11 safe GPIOs
+    # (excluding m5_unified=M5Stack-only and ultrasonic=needs 2 extra pins over the 11-pin XIAO budget)
+    xiao_features = [
+        "wifi",
+        "ble_beacon",
+        "esp_now",
+        "captive_portal",
+        "mqtt",
+        "http_webhook",
+        "websocket",
+        "dht22",
+        "bme280",
+        "mpu6050",
+        "relay",
+        "servo",
+        "neopixel",
+        "oled",
+        "tft",
+        "deep_sleep",
+        "sd_logger",
+        "net_scanner",
+        "ir_remote",
+        "espnow_mesh",
+        "lora_radio",
+        "web_portal",
+        "usb_hid",
+    ]
+    # Simulate empty placeholder values and shared I2C pins sent from UI/stress harness
+    payload = {
+        "board_id": "seeed_xiao_esp32s3",
+        "requested_functions": [],
+        "features": xiao_features,
+        "config": {
+            "wifi_ssid": "XiaoLab",
+            "wifi_pass": "supersecret99",
+            "mqtt_broker": "192.168.1.25",
+            "mqtt_topic": "",
+            "webhook_url": "https://example.com/telemetry",
+            "ws_host": "192.168.1.25",
+            "ws_port": "",
+            "portal_ssid": "",
+            "portal_password": "",
+            "lora_band": "",
+            "lora_cs_pin": "",
+            "sd_cs_pin": "",
+            "tft_cs_pin": "",
+            "web_portal_ap_ssid": "",
+            "oled_sda": 5,
+            "oled_scl": 6,
+            "bme_sda": 5,
+            "bme_scl": 6,
+            "mpu_sda": 5,
+            "mpu_scl": 6,
+        },
+    }
+
+    client = TestClient(compiler.app)
+    res = client.post("/api/ai-discover-and-merge", json=payload)
+    assert res.status_code == 201, res.text
+    body = res.json()
+    assert [s["id"] for s in body["stages"]] == ["discover", "merge", "compile", "boot", "flash"]
+    assert body["stages"][1]["status"] == "success"
+
+    merged_cfg = captured["resolved"].merged_config
+    # Explicit catalog defaults were cleanly backfilled
+    assert merged_cfg["portal_ssid"] == "ESP-Studio-Portal"
+    assert merged_cfg["ws_port"] == 80
+    assert merged_cfg["lora_freq_mhz"] == 915.0
+    assert merged_cfg["mqtt_topic"] == "esp/studio/telemetry"
+    # Shared I2C stayed on 5/6
+    assert merged_cfg["oled_sda"] == merged_cfg["bme_sda"] == merged_cfg["mpu_sda"] == 5
+    assert merged_cfg["oled_scl"] == merged_cfg["bme_scl"] == merged_cfg["mpu_scl"] == 6
+    # All 3 SPI CS lines received distinct unused safe_gpio pins
+    cs_pins = [merged_cfg["tft_cs_pin"], merged_cfg["sd_cs_pin"], merged_cfg["lora_cs_pin"]]
+    assert len(set(cs_pins)) == 3
+    xiao = compiler.load_catalog()["boards"]["seeed_xiao_esp32s3"]
+    assert all(p in xiao["safe_gpio"] for p in cs_pins)
+    errs, _ = compiler.check_pin_conflicts(xiao, xiao_features, merged_cfg)
+    assert errs == []
 
 
