@@ -49,6 +49,7 @@ const CHIP_FILTERS = [
   "ESP32-C6",
   "ESP32-S2",
   "ESP32-H2",
+  "ESP32-P4",
   "ESP8266",
 ] as const;
 
