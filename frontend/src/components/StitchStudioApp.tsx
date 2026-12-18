@@ -11,11 +11,15 @@ import { WebUSBFlasher } from "@/components/WebUSBFlasher";
 import { ALL_PIN_KEYS, assignPins, enableFeature, featureById } from "@/lib/pins";
 import {
   INITIAL_5_STAGES,
+  saveCustomModule,
   streamAiDiscoverAndMerge,
+  streamAiForgeModule,
 } from "@/lib/studioApi";
 import type {
   BackendStage,
   DiscoverMergeResult,
+  ForgeLiveInfo,
+  ForgedModuleMeta,
   M5BurnerItem,
 } from "@/lib/studioApi";
 import { useAiSettings } from "@/lib/useAiSettings";
@@ -28,6 +32,7 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
       ? "esp32dev"
       : Object.keys(catalog.boards)[0] ?? "esp32dev";
 
+  const [liveCatalog, setLiveCatalog] = useState<Catalog>(catalog);
   const [boardId, setBoardId] = useState<string>(defaultBoardId);
   const [enabledFeatures, setEnabledFeatures] = useState<string[]>(() => {
     let list: string[] = [];
@@ -51,23 +56,29 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
 
   const [stages, setStages] = useState<BackendStage[]>(INITIAL_5_STAGES);
   const [references, setReferences] = useState<M5BurnerItem[]>([]);
+  const [liveForgeInfo, setLiveForgeInfo] = useState<ForgeLiveInfo | null>(null);
   const [uartLines, setUartLines] = useState<string[]>([]);
   const [building, setBuilding] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [result, setResult] = useState<DiscoverMergeResult | null>(null);
+  const [savingModule, setSavingModule] = useState(false);
+  const [savedFeatureIds, setSavedFeatureIds] = useState<string[]>([]);
+  const [saveModuleError, setSaveModuleError] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const ai = useAiSettings();
-  const board = catalog.boards[boardId] ?? null;
+  const board = liveCatalog.boards[boardId] ?? null;
 
   const resolvedPins = useMemo(
-    () => (board ? assignPins(catalog, board, enabledFeatures, pins) : {}),
-    [catalog, board, enabledFeatures, pins],
+    () => (board ? assignPins(liveCatalog, board, enabledFeatures, pins) : {}),
+    [liveCatalog, board, enabledFeatures, pins],
   );
 
   function resetRunOutput() {
     setResult(null);
+    setLiveForgeInfo(null);
     setErrorMessage(null);
+    setSaveModuleError(null);
     setStages(INITIAL_5_STAGES);
   }
 
@@ -144,32 +155,10 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
     resetRunOutput();
   }
 
-  async function handleBuildAndSimulate() {
-    if (!board || building) return;
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    setBuilding(true);
-    setErrorMessage(null);
-    setResult(null);
-    setReferences([]);
-    setUartLines(["[studio] Starting 5-stage AI M5Burner Discovery -> Merge -> Compile -> QEMU pipeline..."]);
-    setStages(
-      INITIAL_5_STAGES.map((st, idx) =>
-        idx === 0
-          ? {
-              ...st,
-              status: "running",
-              summary: "Connecting to backend AI & M5Burner pipeline...",
-            }
-          : { ...st, status: "pending", log: [] },
-      ),
-    );
-
+  function buildOutboundConfig(): Record<string, string | number | boolean> {
     const outboundConfig: Record<string, string | number | boolean> = {};
     for (const fid of enabledFeatures) {
-      const feat = featureById(catalog, fid);
+      const feat = featureById(liveCatalog, fid);
       if (!feat) continue;
       for (const k of feat.config_fields ?? []) {
         if (k in resolvedPins) outboundConfig[k] = resolvedPins[k];
@@ -186,51 +175,114 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
         }
       }
     }
+    return outboundConfig;
+  }
+
+  async function runPipeline(forgeOnly: boolean) {
+    if (!board || building) return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    setBuilding(true);
+    setErrorMessage(null);
+    setSaveModuleError(null);
+    setResult(null);
+    setReferences([]);
+    setLiveForgeInfo(null);
+    setUartLines([
+      forgeOnly
+        ? "[forge] Starting GitHub-assisted AI Module Forge -> Self-Healing Compile -> QEMU..."
+        : "[studio] Starting 5-stage AI M5Burner/GitHub Discovery -> Merge -> Compile -> QEMU...",
+    ]);
+    setStages(
+      INITIAL_5_STAGES.map((st, idx) =>
+        idx === 0
+          ? {
+              ...st,
+              status: "running",
+              summary: "Connecting to backend AI & M5Burner/GitHub pipeline...",
+            }
+          : { ...st, status: "pending", log: [] },
+      ),
+    );
+
+    const outboundConfig = buildOutboundConfig();
+    const callbacks = {
+      onStage(incoming: BackendStage & { stage: number }) {
+        setStages((prev) =>
+          prev.map((st) => {
+            const match =
+              st.id === incoming.id ||
+              (typeof incoming.stage === "number" &&
+                st.stage === incoming.stage);
+            return match
+              ? {
+                  ...st,
+                  ...incoming,
+                  log: Array.isArray(incoming.log) ? incoming.log : st.log,
+                }
+              : st;
+          }),
+        );
+      },
+      onDiscovery(refs: M5BurnerItem[]) {
+        setReferences(refs);
+      },
+      onSynthesis(synthData: { features: string[]; partition: string }) {
+        if (synthData.features.length > 0) {
+          setEnabledFeatures(synthData.features);
+        }
+      },
+      onForgeModule(info: ForgeLiveInfo) {
+        setLiveForgeInfo(info);
+        setUartLines((prev) => [
+          ...prev,
+          `[forge] Generated src/modules/${info.filename} (ref: ${info.github_url || "cached"})`,
+        ]);
+      },
+      onForgeHeal(ev: { attempt: number; note: string; slug: string }) {
+        setUartLines((prev) => [
+          ...prev,
+          `[self-heal #${ev.attempt}] ${ev.slug}: ${ev.note}`,
+        ]);
+      },
+      onUartLine(line: string) {
+        setUartLines((prev) => [...prev, line]);
+      },
+    };
 
     try {
-      const finalRes = await streamAiDiscoverAndMerge(
-        {
-          board_id: board.board_id,
-          requested_functions: [...requestedFunctions],
-          features: [...enabledFeatures],
-          config: outboundConfig,
-          ...(customRulePrompt.trim()
-            ? { custom_rule_prompt: customRulePrompt.trim() }
-            : {}),
-        },
-        ai.settings,
-        {
-          onStage(incoming) {
-            setStages((prev) =>
-              prev.map((st) => {
-                const match =
-                  st.id === incoming.id ||
-                  (typeof incoming.stage === "number" &&
-                    st.stage === incoming.stage);
-                return match
-                  ? {
-                      ...st,
-                      ...incoming,
-                      log: Array.isArray(incoming.log) ? incoming.log : st.log,
-                    }
-                  : st;
-              }),
-            );
-          },
-          onDiscovery(refs) {
-            setReferences(refs);
-          },
-          onSynthesis(synthData) {
-            if (synthData.features.length > 0) {
-              setEnabledFeatures(synthData.features);
-            }
-          },
-          onUartLine(line) {
-            setUartLines((prev) => [...prev, line]);
-          },
-        },
-        controller.signal,
-      );
+      const promptFn = requestedFunctions[0] || customRulePrompt || "custom serial utility";
+      const finalRes = forgeOnly
+        ? await streamAiForgeModule(
+            {
+              board_id: board.board_id,
+              requested_function: promptFn,
+              features: [...enabledFeatures],
+              config: outboundConfig,
+              ...(customRulePrompt.trim()
+                ? { custom_rule_prompt: customRulePrompt.trim() }
+                : {}),
+            },
+            ai.settings,
+            callbacks,
+            controller.signal,
+          )
+        : await streamAiDiscoverAndMerge(
+            {
+              board_id: board.board_id,
+              requested_functions: [...requestedFunctions],
+              features: [...enabledFeatures],
+              config: outboundConfig,
+              ...(customRulePrompt.trim()
+                ? { custom_rule_prompt: customRulePrompt.trim() }
+                : {}),
+            },
+            ai.settings,
+            callbacks,
+            controller.signal,
+          );
 
       setResult(finalRes);
       if (finalRes.stages?.length) {
@@ -238,6 +290,14 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
       }
       if (finalRes.references?.length) {
         setReferences(finalRes.references);
+      }
+      if (finalRes.forged_module) {
+        setLiveForgeInfo({
+          slug: finalRes.forged_module.slug,
+          filename: finalRes.forged_module.filename,
+          github_url: finalRes.forged_module.github_url,
+          lib_deps: finalRes.forged_module.lib_deps,
+        });
       }
       if (finalRes.uart_log) {
         setUartLines(finalRes.uart_log.split(/\r?\n/).filter(Boolean));
@@ -271,6 +331,50 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
     }
   }
 
+  async function handleSaveCustomModule(mod: ForgedModuleMeta) {
+    if (savingModule) return;
+    setSavingModule(true);
+    setSaveModuleError(null);
+    try {
+      const saved = await saveCustomModule({
+        slug: mod.slug,
+        name: mod.name,
+        category: "System",
+        flag: mod.flag,
+        description: mod.description,
+        github_url: mod.github_url,
+        lib_deps: mod.lib_deps ?? [],
+        code: mod.code,
+      });
+      setSavedFeatureIds((prev) => [...new Set([...prev, saved.feature_id])]);
+      setLiveCatalog((prev) => {
+        const filtered = prev.features.filter((f) => f.id !== saved.feature_id);
+        return {
+          ...prev,
+          features: [
+            ...filtered,
+            {
+              id: saved.feature_id,
+              name: mod.name,
+              category: "System",
+              flag: saved.flag,
+              module: `modules/${mod.filename}`,
+              lib_deps: mod.lib_deps,
+              config_fields: [],
+              description: mod.description,
+              forged: true,
+              source_repo: mod.github_url,
+            },
+          ],
+        };
+      });
+    } catch (err) {
+      setSaveModuleError((err as Error).message || "Failed to save module to catalog");
+    } finally {
+      setSavingModule(false);
+    }
+  }
+
   function handleCancelBuild() {
     abortRef.current?.abort();
   }
@@ -278,7 +382,7 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
   return (
     <div className="min-h-screen flex flex-col bg-dark-background text-dark-on-background">
       <StitchHeader
-        boards={catalog.boards}
+        boards={liveCatalog.boards}
         boardId={boardId}
         onSelectBoard={handleSelectBoard}
         activeTab={activeTab}
@@ -292,7 +396,7 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
       {activeTab === "catalog" ? (
         <ComponentCatalog
           board={board}
-          features={catalog.features}
+          features={liveCatalog.features}
           enabledFeatures={enabledFeatures}
           requestedFunctions={requestedFunctions}
           onToggleFeature={handleToggleFeature}
@@ -308,6 +412,10 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
           uartLines={uartLines}
           building={building}
           result={result}
+          savingModule={savingModule}
+          savedFeatureIds={savedFeatureIds}
+          saveModuleError={saveModuleError}
+          onSaveCustomModule={handleSaveCustomModule}
           onClearUart={() => setUartLines([])}
           onOpenFlasher={() => setActiveTab("flasher")}
           onOpenMixer={() => setActiveTab("studio")}
@@ -321,7 +429,7 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
         />
       ) : (
         <ESPFirmwareStudio
-          catalog={catalog}
+          catalog={liveCatalog}
           board={board}
           enabledFeatures={enabledFeatures}
           requestedFunctions={requestedFunctions}
@@ -330,6 +438,8 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
           customRulePrompt={customRulePrompt}
           activePresetId={activePresetId}
           stages={stages}
+          references={references}
+          liveForgeInfo={liveForgeInfo}
           uartLines={uartLines}
           building={building}
           errorMessage={errorMessage}
@@ -340,7 +450,8 @@ export function StitchStudioApp({ catalog }: { catalog: Catalog }) {
           onChangePin={handleChangePin}
           onChangeConfig={handleChangeConfig}
           onChangeCustomRulePrompt={setCustomRulePrompt}
-          onBuildAndSimulate={handleBuildAndSimulate}
+          onBuildAndSimulate={() => runPipeline(false)}
+          onForgeCustomModule={() => runPipeline(true)}
           onCancelBuild={handleCancelBuild}
           onOpenSimulator={() => setActiveTab("simulator")}
           onOpenFlasher={() => setActiveTab("flasher")}
