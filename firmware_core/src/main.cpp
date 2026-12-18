@@ -96,6 +96,9 @@
 #ifdef FEATURE_IR_REMOTE
   #include "modules/ir_remote_mod.h"
 #endif
+#ifdef FEATURE_USB_HID
+  #include "modules/usb_hid_mod.h"
+#endif
 
 // --------------------------------------------------------------------------- //
 // System
@@ -174,6 +177,9 @@ void setup() {
   #endif
   #ifdef FEATURE_IR_REMOTE
     ir_remote_mod::begin();
+  #endif
+  #ifdef FEATURE_USB_HID
+    usb_hid_mod::begin();
   #endif
 
   // 4. Sensors.
@@ -324,6 +330,9 @@ void loop() {
   #endif
   #ifdef FEATURE_IR_REMOTE
     ir_remote_mod::loop();
+  #endif
+  #ifdef FEATURE_USB_HID
+    usb_hid_mod::loop();
   #endif
 
   #ifdef FEATURE_SD_LOGGER
