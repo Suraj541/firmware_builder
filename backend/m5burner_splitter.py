@@ -854,17 +854,31 @@ def _build_split_item(
         feat = by_id[mapped_id]
         key_part = mapped_id
         est_kb = int(spec.get("estimated_flash_kb") or _CATALOG_EST_KB.get(mapped_id, 32))
-        compatible = mapped_id not in unsupported
-        incompat_reason: Optional[str] = (
-            f"Not supported on {board['chip_family']}"
-            if (not compatible and board)
-            else None
-        )
-        if compatible and board is not None:
-            compat_err = ai_validator.check_feature_compatibility(board, feat)
-            if compat_err:
+        compatible = True
+        incompat_reason: Optional[str] = None
+
+        # Validate both this feature and its transitive dependencies (e.g. captive_portal -> wifi).
+        queue_ids = [mapped_id]
+        seen_deps: set[str] = set()
+        while queue_ids:
+            cur_id = queue_ids.pop(0)
+            if cur_id in seen_deps or cur_id not in by_id:
+                continue
+            seen_deps.add(cur_id)
+            cur_feat = by_id[cur_id]
+            if cur_id in unsupported:
                 compatible = False
-                incompat_reason = compat_err
+                incompat_reason = f"Not supported on {board['chip_family']}" if board else "Unsupported on target"
+                break
+            if board is not None:
+                compat_err = ai_validator.check_feature_compatibility(board, cur_feat)
+                if compat_err:
+                    compatible = False
+                    incompat_reason = compat_err
+                    break
+            for dep in cur_feat.get("requires", []) or []:
+                queue_ids.append(dep)
+
         forge_spec = None
         mapped_flag = feat.get("flag")
     else:
