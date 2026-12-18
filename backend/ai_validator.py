@@ -89,6 +89,7 @@ _FEATURE_FOOTPRINT_BYTES: Dict[str, int] = {
     "web_portal": 95_000,
     "deep_sleep": 6_000,
     "sd_logger": 35_000,
+    "usb_hid": 18_000,
 }
 
 # Secrets that must be redacted from any LLM-bound payload or header repr.
@@ -288,6 +289,88 @@ def estimate_firmware_bytes(chip_family: str, feature_ids: List[str]) -> int:
     )
 
 
+_EXPLICIT_PIN_KEYS = frozenset(
+    {
+        "lora_cs_pin",
+        "tft_cs_pin",
+        "sd_cs_pin",
+        "i2s_bclk",
+        "i2s_lrc",
+        "i2s_dout",
+        "cc1101_cs",
+        "pn532_sda",
+        "pn532_scl",
+    }
+)
+
+
+def is_pin_config_key(key: str) -> bool:
+    """Return True for every GPIO/bus pin configuration field."""
+    low = key.lower()
+    if low in _EXPLICIT_PIN_KEYS:
+        return True
+    return low.endswith(
+        (
+            "_pin",
+            "_sda",
+            "_scl",
+            "_cs",
+            "_cs_pin",
+            "_bclk",
+            "_lrc",
+            "_dout",
+            "_sck",
+            "_miso",
+            "_mosi",
+        )
+    )
+
+
+def pin_role_category(key: str) -> str:
+    """Classify pin key into shared-bus roles vs exclusive/SPI-CS pins."""
+    low = key.lower()
+    if low.endswith("_sda"):
+        return "i2c_sda"
+    if low.endswith("_scl"):
+        return "i2c_scl"
+    if low.endswith("_cs_pin") or low.endswith("_cs") or "_cs_" in low:
+        return "spi_cs"
+    if low.endswith(("_sck", "_sck_pin")):
+        return "spi_sck"
+    if low.endswith(("_miso", "_miso_pin")):
+        return "spi_miso"
+    if low.endswith(("_mosi", "_mosi_pin")):
+        return "spi_mosi"
+    return "exclusive"
+
+
+def check_feature_compatibility(
+    board: Dict[str, Any],
+    feature: Dict[str, Any],
+) -> Optional[str]:
+    """Return a human-readable incompatibility reason or None when compatible."""
+    chip_family = str(board.get("chip_family") or "")
+    allowed_chips = feature.get("allowed_chips")
+    if isinstance(allowed_chips, list) and allowed_chips:
+        if chip_family not in allowed_chips:
+            return (
+                f"{feature.get('name') or feature['id']} requires {', '.join(allowed_chips)} "
+                f"(incompatible with {chip_family})"
+            )
+
+    allowed_vendors = feature.get("allowed_vendors")
+    if isinstance(allowed_vendors, list) and allowed_vendors:
+        board_vendor = str(board.get("vendor") or "").strip().lower()
+        allowed_norm = {str(v).strip().lower() for v in allowed_vendors}
+        if not board_vendor or board_vendor not in allowed_norm:
+            return (
+                f"{feature.get('name') or feature['id']} requires "
+                f"{', '.join(allowed_vendors)} hardware (selected vendor: "
+                f"{board.get('vendor') or 'Unknown'})"
+            )
+    return None
+
+
 def check_pin_conflicts(
     board: Dict[str, Any],
     feature_ids: List[str],
@@ -295,7 +378,10 @@ def check_pin_conflicts(
 ) -> Tuple[List[str], List[str]]:
     """Validate GPIO pin assignments, strapping/flash pins, and cross-feature collisions.
 
-    Returns `(errors, log_lines)`.
+    Supports shared I2C buses (`*_sda` / `*_scl` across OLED, BME280, MPU6050, PN532)
+    and shared SPI data/clock lines (`*_sck*` / `*_miso*` / `*_mosi*`), while
+    flagging duplicate SPI Chip-Select (`*_cs*`) or exclusive GPIO pins
+    (`*_pin`, `i2s_bclk`, `i2s_lrc`, `i2s_dout`, `cc1101_cs`, etc.).
     """
     errors: List[str] = []
     log: List[str] = []
@@ -305,33 +391,22 @@ def check_pin_conflicts(
     safe = set(board.get("safe_gpio", []))
     input_only = set(board.get("input_only_gpio", []))
 
-    single_pins: Dict[int, str] = {}
-    i2c_pairs: List[Tuple[str, Optional[int], Optional[int]]] = []
-    i2c_pin_roles: Dict[int, str] = {}
-
-    for prefix in ("oled", "bme", "mpu"):
-        sda_key = f"{prefix}_sda"
-        scl_key = f"{prefix}_scl"
-        sda = merged_config.get(sda_key) if isinstance(merged_config.get(sda_key), int) else None
-        scl = merged_config.get(scl_key) if isinstance(merged_config.get(scl_key), int) else None
-        if sda is not None or scl is not None:
-            i2c_pairs.append((prefix, sda, scl))
-            if sda is not None and scl is not None and sda == scl:
-                errors.append(f"{sda_key} and {scl_key} cannot use the same GPIO{sda}")
-            if sda is not None:
-                i2c_pin_roles.setdefault(sda, sda_key)
-                if sda_key != i2c_pin_roles[sda] and i2c_pin_roles[sda].endswith("_scl"):
-                    errors.append(f"GPIO{sda} cannot serve as both {i2c_pin_roles[sda]} and {sda_key}")
-            if scl is not None:
-                i2c_pin_roles.setdefault(scl, scl_key)
-                if scl_key != i2c_pin_roles[scl] and i2c_pin_roles[scl].endswith("_sda"):
-                    errors.append(f"GPIO{scl} cannot serve as both {i2c_pin_roles[scl]} and {scl_key}")
-
+    pin_entries: List[Tuple[str, int, str]] = []
+    i2c_prefixes: Dict[str, Dict[str, int]] = {}
     for key, raw in sorted(merged_config.items()):
+        if not is_pin_config_key(key):
+            continue
         if isinstance(raw, bool) or not isinstance(raw, int):
             continue
-        if not (key.endswith("_pin") or key.endswith("_sda") or key.endswith("_scl")):
-            continue
+        role = pin_role_category(key)
+        pin_entries.append((key, raw, role))
+
+        if role == "i2c_sda":
+            prefix = key[: -len("_sda")]
+            i2c_prefixes.setdefault(prefix, {})["sda"] = raw
+        elif role == "i2c_scl":
+            prefix = key[: -len("_scl")]
+            i2c_prefixes.setdefault(prefix, {})["scl"] = raw
 
         if raw in blocked:
             errors.append(f"{key}: GPIO{raw} is a blocked boot-strapping pin")
@@ -340,22 +415,35 @@ def check_pin_conflicts(
         elif raw not in safe and raw not in input_only:
             errors.append(f"{key}: GPIO{raw} is unavailable on {board['board_id']}")
 
-        if key.endswith("_pin"):
-            if raw in single_pins:
-                errors.append(
-                    f"GPIO{raw} pin conflict between {single_pins[raw]} and {key}"
-                )
-            else:
-                single_pins[raw] = key
-            if raw in i2c_pin_roles:
-                errors.append(
-                    f"GPIO{raw} pin conflict between {key} and I2C line {i2c_pin_roles[raw]}"
-                )
+    for prefix, pair in sorted(i2c_prefixes.items()):
+        if "sda" in pair and "scl" in pair and pair["sda"] == pair["scl"]:
+            errors.append(f"{prefix}_sda and {prefix}_scl cannot use the same GPIO{pair['sda']}")
 
-    gpio_count = len(single_pins) + len(i2c_pin_roles)
+    shared_roles = frozenset({"i2c_sda", "i2c_scl", "spi_sck", "spi_miso", "spi_mosi"})
+    by_pin: Dict[int, List[Tuple[str, str]]] = {}
+    for key, pin, role in pin_entries:
+        by_pin.setdefault(pin, []).append((key, role))
+
+    for pin, owners in sorted(by_pin.items()):
+        if len(owners) < 2:
+            continue
+        roles = {role for _k, role in owners}
+        # Multiple keys may share a GPIO only when all belong to the same shareable bus role.
+        if len(roles) == 1 and next(iter(roles)) in shared_roles:
+            continue
+        names = [k for k, _r in owners]
+        if all(r == "spi_cs" for _k, r in owners):
+            errors.append(
+                f"GPIO{pin} SPI Chip-Select conflict between {' and '.join(names)}"
+            )
+        else:
+            errors.append(
+                f"GPIO{pin} pin conflict between {' and '.join(names)}"
+            )
+
     if not errors:
         log.append(
-            f"GPIO check passed: {gpio_count} pin assignment(s) across "
+            f"GPIO check passed: {len(pin_entries)} pin assignment(s) across "
             f"{len(feature_ids)} feature(s), 0 strapping/flash/bus collisions"
         )
     return errors, log
