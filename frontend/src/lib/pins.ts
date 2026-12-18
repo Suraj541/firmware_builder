@@ -487,6 +487,44 @@ export function reconcilePins(
 }
 
 /**
+ * Resolve a preset's `default_config` pin values for a specific board.
+ *
+ * A preset is a *generic* recipe (e.g. "LoRa Mesh Sensor Node" with
+ * `lora_cs_pin: 44`), so its pin values are only defaults. When the target board
+ * documents a dedicated onboard pin (`built_in_pins.lora_cs` → GPIO 41 on the
+ * XIAO ESP32-S3), that pin always wins, and any preset pin that lands on a
+ * UART0-reserved GPIO is dropped rather than handed to the radio.
+ *
+ * This is deliberately separate from `assignPins`: a pin the *user* picked by
+ * hand is never rewritten, only preset-supplied defaults are.
+ */
+export function resolvePresetPins(
+  catalog: Catalog,
+  board: Board,
+  presetPins: Readonly<Record<string, number>>,
+): Record<string, number> {
+  const uart0 = new Set(board.uart0_reserved_gpio ?? []);
+  const out: Record<string, number> = {};
+
+  for (const [key, value] of Object.entries(presetPins)) {
+    const feature = featureForPinKey(catalog, key) ?? defaultFeatureForKey(key);
+    const builtIn = builtInPinForKey(board, key);
+
+    // The board's documented pin outranks the preset's generic default.
+    if (builtIn !== undefined && builtIn !== value) {
+      out[key] = builtIn;
+      continue;
+    }
+    // Drop preset pins that would land on the serial console.
+    if (uart0.has(value) && builtIn === undefined) continue;
+    if (pinBlockReason(board, feature, value, key) !== null) continue;
+    out[key] = value;
+  }
+
+  return out;
+}
+
+/**
  * Honour the user's explicit pin choices even when they collide, so a conflict
  * is surfaced as a live alert instead of being silently auto-corrected.
  *
@@ -514,6 +552,8 @@ export function assignPins(
 
   return next;
 }
+
+
 
 export type ConflictKind =
   | "strapping"
