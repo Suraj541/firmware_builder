@@ -984,12 +984,81 @@ def test_xiao_esp32s3_multimodule_empty_placeholders_stage2_merge(monkeypatch, t
     # Shared I2C stayed on 5/6
     assert merged_cfg["oled_sda"] == merged_cfg["bme_sda"] == merged_cfg["mpu_sda"] == 5
     assert merged_cfg["oled_scl"] == merged_cfg["bme_scl"] == merged_cfg["mpu_scl"] == 6
-    # All 3 SPI CS lines received distinct unused safe_gpio pins
+    # All 3 SPI CS lines received distinct pins (41 onboard LoRa CS + 2 unused safe_gpio)
     cs_pins = [merged_cfg["tft_cs_pin"], merged_cfg["sd_cs_pin"], merged_cfg["lora_cs_pin"]]
     assert len(set(cs_pins)) == 3
     xiao = compiler.load_catalog()["boards"]["seeed_xiao_esp32s3"]
-    assert all(p in xiao["safe_gpio"] for p in cs_pins)
+    assert merged_cfg["lora_cs_pin"] == 41
+    assert all(p in xiao["safe_gpio"] or p == 41 for p in cs_pins)
+    pin_vals = {v for k, v in merged_cfg.items() if compiler.is_pin_config_key(k)}
+    assert 43 not in pin_vals and 44 not in pin_vals
     errs, _ = compiler.check_pin_conflicts(xiao, xiao_features, merged_cfg)
     assert errs == []
+
+
+def test_wifi_pass_quotes_backslash_uart0_exclusion_and_dry_run(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    def fail_if_compiled(*_args, **_kwargs):
+        raise AssertionError("compile_firmware must not run when dry_run=True")
+
+    monkeypatch.setattr(compiler, "compile_firmware", fail_if_compiled)
+    client = TestClient(compiler.app)
+
+    special_pass = r'P@ss"word\123'
+    for endpoint in ("/api/build", "/api/ai-validate-and-build"):
+        res = client.post(
+            endpoint,
+            json={
+                "board_id": "seeed_xiao_esp32s3",
+                "features": ["wifi", "ota", "lora_radio", "oled", "bme280", "relay"],
+                "config": {
+                    "wifi_ssid": "LabNet",
+                    "wifi_pass": special_pass,
+                    "ota_hostname": "xiao-node",
+                    "ota_password": special_pass,
+                    "lora_cs_pin": "",
+                },
+                "dry_run": True,
+            },
+        )
+        assert res.status_code == 200, res.text
+        body = res.json()
+        assert body["status"] == "dry_run_ok"
+        cfg = body["resolved_config"]
+        assert cfg["lora_cs_pin"] == 41
+        assert cfg["oled_sda"] == cfg["bme_sda"] == 5
+        assert cfg["oled_scl"] == cfg["bme_scl"] == 6
+        pin_vals = {v for k, v in cfg.items() if compiler.is_pin_config_key(k)}
+        assert 43 not in pin_vals and 44 not in pin_vals
+        assert '#define WIFI_PASS "P@ss\\"word\\\\123"' in body["user_config_h"]
+        assert '#define OTA_PASSWORD "P@ss\\"word\\\\123"' in body["user_config_h"]
+
+    # Explicit UART0 pin (44) remains valid when passed directly, and Cardputer keeps built-in ir_tx=44.
+    explicit_res = client.post(
+        "/api/build",
+        json={
+            "board_id": "seeed_xiao_esp32s3",
+            "features": ["lora_radio"],
+            "config": {"lora_cs_pin": 44},
+            "dry_run": True,
+        },
+    )
+    assert explicit_res.status_code == 200, explicit_res.text
+    assert explicit_res.json()["resolved_config"]["lora_cs_pin"] == 44
+
+    cardputer_res = client.post(
+        "/api/build",
+        json={
+            "board_id": "m5stack-cardputer",
+            "features": ["ir_remote", "relay"],
+            "config": {},
+            "dry_run": True,
+        },
+    )
+    assert cardputer_res.status_code == 200, cardputer_res.text
+    card_cfg = cardputer_res.json()["resolved_config"]
+    assert card_cfg["ir_tx_pin"] == 44
+    assert card_cfg["relay_pin"] not in (43, 44)
 
 
