@@ -5,7 +5,11 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Catalog, Feature } from "../types/catalog";
 import {
+  assignPins,
+  detectPinConflicts,
   enableFeature,
+  featureCompatibilityError,
+  filterCompatibleFeatures,
   pinBlockReason,
   pinOptions,
   reconcilePins,
@@ -98,4 +102,90 @@ test("reconcilePins keeps valid choices and clears duplicates", () => {
 test("reconcilePins removes pins for disabled features", () => {
   const pins = reconcilePins(catalog, esp32, ["wifi"], { dht_pin: 4 });
   assert.deepEqual(pins, {});
+});
+
+test("shared I2C buses pass while SPI CS and I2S/CC1101 exclusive collisions flag", () => {
+  const xiao = catalog.boards.seeed_xiao_esp32s3;
+  assert.ok(xiao, "catalog must include seeed_xiao_esp32s3");
+
+  // Shared I2C across OLED, BME280, MPU6050, and PN532 on XIAO SDA=5 / SCL=6 must pass.
+  const sharedOk = detectPinConflicts(
+    catalog,
+    xiao,
+    ["oled", "bme280", "mpu6050"],
+    {
+      oled_sda: 5,
+      oled_scl: 6,
+      bme_sda: 5,
+      bme_scl: 6,
+      mpu_sda: 5,
+      mpu_scl: 6,
+      pn532_sda: 5,
+      pn532_scl: 6,
+    },
+  );
+  assert.deepEqual(sharedOk, []);
+
+  // Duplicate SPI CS (tft_cs_pin vs lora_cs_pin on GPIO 44) and I2S vs CC1101 CS must fail.
+  const dupCs = detectPinConflicts(
+    catalog,
+    xiao,
+    ["tft", "lora_radio"],
+    {
+      tft_cs_pin: 44,
+      tft_dc_pin: 43,
+      lora_cs_pin: 44,
+      i2s_bclk: 7,
+      i2s_lrc: 8,
+      i2s_dout: 9,
+      cc1101_cs: 7,
+    },
+  );
+  assert.equal(dupCs.some((c) => c.pin === 44 && /SPI Chip-Select/i.test(c.message)), true);
+  assert.equal(dupCs.some((c) => c.pin === 7 && c.keys.includes("i2s_bclk") && c.keys.includes("cc1101_cs")), true);
+});
+
+test("assignPins gives distinct unused safe_gpio SPI CS pins on seeed_xiao_esp32s3", () => {
+  const xiao = catalog.boards.seeed_xiao_esp32s3;
+  const assigned = assignPins(
+    catalog,
+    xiao,
+    ["oled", "bme280", "mpu6050", "tft", "sd_logger", "lora_radio"],
+    {},
+  );
+  assert.equal(assigned.oled_sda, 5);
+  assert.equal(assigned.bme_sda, 5);
+  assert.equal(assigned.mpu_sda, 5);
+  assert.equal(assigned.oled_scl, 6);
+  assert.equal(assigned.bme_scl, 6);
+  assert.equal(assigned.mpu_scl, 6);
+  const csPins = [assigned.tft_cs_pin, assigned.sd_cs_pin, assigned.lora_cs_pin];
+  assert.ok(csPins.every((p) => typeof p === "number"));
+  assert.equal(new Set(csPins).size, 3);
+  assert.deepEqual(
+    detectPinConflicts(
+      catalog,
+      xiao,
+      ["oled", "bme280", "mpu6050", "tft", "sd_logger", "lora_radio"],
+      assigned,
+    ),
+    [],
+  );
+});
+
+test("board vendor and native-USB chip compatibility filters", () => {
+  const xiao = catalog.boards.seeed_xiao_esp32s3;
+  const stickc = catalog.boards["m5stack-stickc-plus2"];
+  const m5Feat = feature("m5_unified");
+  const usbFeat = feature("usb_hid");
+
+  assert.match(featureCompatibilityError(xiao, m5Feat) ?? "", /M5Stack/);
+  assert.equal(featureCompatibilityError(stickc, m5Feat), null);
+  assert.equal(featureCompatibilityError(xiao, usbFeat), null);
+  assert.match(featureCompatibilityError(esp32, usbFeat) ?? "", /ESP32-S2/);
+
+  assert.deepEqual(
+    filterCompatibleFeatures(catalog, xiao, ["m5_unified", "ir_remote", "usb_hid"]),
+    ["ir_remote", "usb_hid"],
+  );
 });
